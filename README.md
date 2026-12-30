@@ -22,6 +22,8 @@ mini_brain/
     qa_internal_test.md  # 内部 QA 缺陷报告（Q-01~Q-25）
     qa_repro.py / qa_fix_verify.py  # 缺陷复现集 / 修复验收（F-01~F-25）
     qa_fix_report.md     # 修复与回归报告
+   lexicon_fix_verify.py  # 词典库（39,994 条 / 5398）修复验收
+   lexicon_fix_report.md  # 词典库同步修复报告
 ```
 
 ## 快速开始
@@ -56,9 +58,11 @@ python mini_brain.py --db data/your.sqlite3 --selftest   # 隔离库测试
 | 拒答护栏 | 10/12 → 10/12（与基线持平，新增误命中 0） |
 | 固化回归集 | 拒答 23/25（剩 2 条基线既有），命中 74/74，因果 9/9，主库多跳 7/7，合成库链式推理 18/18，幂等 OK |
 | 内部 QA 缺陷 | 25/25 已修复（P0 1 / P1 11 / P2 13），`qa_fix_verify.py` 25/25 PASS；回归与两批联网评测不退化 |
+| 词典库（5398） | 升级六表、39994 词条/FTS 一致、facts 177、relations/links 按词典域跳过；`lexicon_fix_verify.py` 35/35 PASS |
 
 ## 说明
 
 - 所谓"训练"实为**知识导入**：写入结构化词条与倒排索引，不更新模型权重。
 - 因果解释依赖显式/隐含因果句式与人工校订边；多跳链路受真实语料覆盖限制，链式算法由 `_eval/synthetic_chain_suite.py` 合成库专项覆盖。
+- 词典域（中文维基词典 / HiveLexicon，如 5398 词典库）只做字词检索：保留 facts 抽取，**不建因果边与提及图、不做 compare/因果/多跳**；单字查询用 SQL `LIKE` 预筛 + 精确复核。
 - 运行时数据库与投喂语料不入库，请按 `feed_*.py` 脚本自行构建。

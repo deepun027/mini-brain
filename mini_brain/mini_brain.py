@@ -582,11 +582,14 @@ _CAUSE_SPLIT2 = re.compile(r"导致|致使|使得|造成|引发|引起|促使")
 _CONSEC = ("所以", "因此", "因而", "从而")
 
 # 隐含因果句式（使/让/条件-后/条件-时）：置信度低于显式触发词，仅在没有显式线索的句子上使用
+# 词典释义（成语/词语）句式零碎，抽因果噪声极大（如「一刀切」时…），整域跳过
 _IMPLICIT_SKIP_DOMAIN = re.compile(
-    r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念|反馈补充")
+    r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念|反馈补充|词典|HiveLexicon")
 # 显式因果句只跳过公式/模板类非叙述域；反馈补充、百科等叙述文本仍允许抽显式因果
 _EXPLICIT_SKIP_DOMAIN = re.compile(
-    r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念")
+    r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念|词典|HiveLexicon")
+# 词典释义库（单字/词条）没有因果结构，也不适合做实体级比较/关系推理，只走字词检索
+_DICT_DOMAIN = re.compile(r"词典|HiveLexicon")
 _MATH_SYM = re.compile(r"[=<>≤≥∈∀∃⇒→←↔∫∑≡√±^|\\]|_[a-zA-Z0-9]|[a-zA-Z]\d")
 _BOILER = re.compile(r"适用条件|验证结果|备注[:：]|变量与|核验详情|数学定义|相关公式|公式[:：]|定义[:：]")
 _SHI_RE = re.compile(r"(?<![使即假促迫致纵倘信大天特公密亲差])使(?!用|命|馆|者|得|唤|节|团|领)")
@@ -880,10 +883,22 @@ def links_rebuild(con):
     """从词条正文与因果边重建 term_links：
     mention  = 正文提到另一词条；causes  = 本词条结果分句里出现另一词条；
     caused_by= 本词条原因分句里出现另一词条（即另一词条是本词条的原因）。
-    最后叠加 causal_seeds.json 中人工校订的跨词条因果边（证据句来自主库原文）。"""
+    最后叠加 causal_seeds.json 中人工校订的跨词条因果边（证据句来自主库原文）。
+    候选召回用「名称 -> 词条」哈希表 + 正文子串枚举，避免全库两两比对（4 万条词典库也能秒级完成）。"""
     con.execute("DELETE FROM term_links")
-    rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()]
+    # 词典释义库只做字词检索（resolve_entities 也会跳过词典域），不构建提及/因果图：
+    # 4 万词条两两提及会产生 13 万条噪声边并让库膨胀一倍，故整域跳过
+    rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()
+            if not _DICT_DOMAIN.search(str(r["domain"] or "") + " " + str(_field(r, "source") or ""))]
     names = [(r["id"], _link_names(r)) for r in rows]
+    names_by_id = {tid: ns for tid, ns in names}
+    name_owner = {}          # 名称 -> {词条 id}
+    max_name_len = 1
+    for tid, ns in names:
+        for nm in ns:
+            name_owner.setdefault(nm, set()).add(tid)
+            if len(nm) > max_name_len:
+                max_name_len = len(nm)
     rel_by_src = {}
     for cr in con.execute("SELECT * FROM term_relations"):
         rel_by_src.setdefault(cr["src_id"], []).append(dict(cr))
@@ -891,9 +906,18 @@ def links_rebuild(con):
         txt = ((r["definition"] or "") + "。" + (r["features"] or "")).strip()
         ptxt = plain_norm(txt)
         sents = [s.strip() for s in re.split(r"[。；;！!\n]+", txt) if s.strip()]
-        for oid, onames in names:
+        # 候选：枚举正文长度 2..max_name_len 的子串，命中名称表的词条再用 _mention_ok 复核边界
+        cand_ids = set()
+        plen = len(ptxt)
+        for ln in range(2, min(max_name_len, plen) + 1):
+            for i in range(plen - ln + 1):
+                owners = name_owner.get(ptxt[i:i + ln])
+                if owners:
+                    cand_ids.update(owners)
+        for oid in sorted(cand_ids):
             if oid == r["id"]:
                 continue
+            onames = names_by_id[oid]
             hit = None
             for nm in onames:
                 if _mention_ok(nm, ptxt):
@@ -1292,8 +1316,14 @@ def resolve_entities(con, q):
     """在问句中定位已收录实体（标题 > 别名 > 关键词），长匹配优先、去重叠，按出现顺序返回。
     标题命中先占位：某词条的关键词恰好是另一词条标题时（如 朊病毒 的「克雅氏病」），
     不能让关键词把另一词条的标题从问句里吞掉。"""
+    # 纯词典库（全部为词典域词条）不做实体级比较/因果/多跳推理，直接跳过大表扫描
+    if not con.execute(
+            "SELECT 1 FROM terms WHERE domain NOT LIKE '%词典%' AND source NOT LIKE '%HiveLexicon%' LIMIT 1"
+    ).fetchone():
+        return []
     qn = plain_norm(q)
-    rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()]
+    rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()
+            if not _DICT_DOMAIN.search(str(r["domain"] or "") + " " + str(_field(r, "source") or ""))]
     title_pos = {}
     for r in rows:
         tn = plain_norm(r["title"])
@@ -2076,10 +2106,22 @@ def ask(con, query, threshold=ACCEPT_SCORE):
         return cau_res
     if len(qn) == 1:
         # 单字兜底：只从标题 / 关键词 / 别名含该字的词条中取候选，不用长定义做证据；
-        # 标题以该字开头时只是复合词前缀（如「水」之于「水熊虫」），不算概念命中
+        # 标题以该字开头时只是复合词前缀（如「水」之于「水熊虫」），不算概念命中。
+        # 先用 SQL LIKE 按「可能的原字/同音字/同义词片段」预筛（4 万条词典库免全表归一化），
+        # 再用原条件精确复核，结果与全表扫描一致。
         fts_scores = {}
         rows = []
-        for r in con.execute("SELECT * FROM terms").fetchall():
+        needles = [qn]
+        for k in list(HOMO_MAP) + list(ALIAS_MAP):
+            if k != qn and qn in plain_norm(k):
+                needles.append(k)
+        likes, args = [], []
+        for nd in needles:
+            pat = "%" + nd.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            likes.append("(title LIKE ? ESCAPE '\\' OR keywords LIKE ? ESCAPE '\\'"
+                         " OR aliases LIKE ? ESCAPE '\\')")
+            args.extend([pat, pat, pat])
+        for r in con.execute("SELECT * FROM terms WHERE " + " OR ".join(likes), args).fetchall():
             d = dict(r)
             kws = [plain_norm(k) for k in (d["keywords"] or "").replace("、", ",").split(",") if k.strip()]
             als = [plain_norm(k) for k in (_field(d, "aliases") or "").replace("、", ",").split(",") if k.strip()]
