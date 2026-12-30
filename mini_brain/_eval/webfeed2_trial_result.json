@@ -1,0 +1,3874 @@
+{
+ "stage": "trial",
+ "db": "webfeed2_trial.sqlite3",
+ "entries": 35,
+ "before": {
+  "terms": 320,
+  "feedback": 2,
+  "fts_data_bytes": 336316,
+  "db_bytes": 1298432
+ },
+ "after_feed": {
+  "terms": 355,
+  "feedback": 2,
+  "fts_data_bytes": 404077,
+  "db_bytes": 1298432
+ },
+ "before_refeed": {
+  "terms": 355,
+  "feedback": 2,
+  "fts_data_bytes": 404077,
+  "db_bytes": 1298432
+ },
+ "after_refeed": {
+  "terms": 355,
+  "feedback": 2,
+  "fts_data_bytes": 404077,
+  "db_bytes": 1298432
+ },
+ "feed_log": [
+  {
+   "title": "丹霞地貌",
+   "added": 1,
+   "updated": 0,
+   "total": 321,
+   "warnings": [],
+   "ms": 13.41
+  },
+  {
+   "title": "喀斯特地貌",
+   "added": 1,
+   "updated": 0,
+   "total": 322,
+   "warnings": [],
+   "ms": 13.52
+  },
+  {
+   "title": "三江源国家公园",
+   "added": 1,
+   "updated": 0,
+   "total": 323,
+   "warnings": [],
+   "ms": 11.76
+  },
+  {
+   "title": "塔克拉玛干沙漠",
+   "added": 1,
+   "updated": 0,
+   "total": 324,
+   "warnings": [],
+   "ms": 13.79
+  },
+  {
+   "title": "雅鲁藏布大峡谷",
+   "added": 1,
+   "updated": 0,
+   "total": 325,
+   "warnings": [],
+   "ms": 10.01
+  },
+  {
+   "title": "长白山天池",
+   "added": 1,
+   "updated": 0,
+   "total": 326,
+   "warnings": [],
+   "ms": 9.43
+  },
+  {
+   "title": "澄江化石地",
+   "added": 1,
+   "updated": 0,
+   "total": 327,
+   "warnings": [],
+   "ms": 10.19
+  },
+  {
+   "title": "mRNA疫苗",
+   "added": 1,
+   "updated": 0,
+   "total": 328,
+   "warnings": [],
+   "ms": 13.66
+  },
+  {
+   "title": "镰状细胞贫血",
+   "added": 1,
+   "updated": 0,
+   "total": 329,
+   "warnings": [],
+   "ms": 12.58
+  },
+  {
+   "title": "端粒",
+   "added": 1,
+   "updated": 0,
+   "total": 330,
+   "warnings": [],
+   "ms": 14.34
+  },
+  {
+   "title": "幽门螺杆菌",
+   "added": 1,
+   "updated": 0,
+   "total": 331,
+   "warnings": [],
+   "ms": 13.63
+  },
+  {
+   "title": "水熊虫",
+   "added": 1,
+   "updated": 0,
+   "total": 332,
+   "warnings": [
+    "词条「水熊虫」含短别名 水熊，易与同名实体混淆，建议仅用于精确指代"
+   ],
+   "ms": 11.22
+  },
+  {
+   "title": "朊病毒",
+   "added": 1,
+   "updated": 0,
+   "total": 333,
+   "warnings": [],
+   "ms": 9.9
+  },
+  {
+   "title": "胰岛素",
+   "added": 1,
+   "updated": 0,
+   "total": 334,
+   "warnings": [],
+   "ms": 9.66
+  },
+  {
+   "title": "石墨烯",
+   "added": 1,
+   "updated": 0,
+   "total": 335,
+   "warnings": [],
+   "ms": 17.47
+  },
+  {
+   "title": "迈斯纳效应",
+   "added": 1,
+   "updated": 0,
+   "total": 336,
+   "warnings": [],
+   "ms": 13.53
+  },
+  {
+   "title": "形状记忆合金",
+   "added": 1,
+   "updated": 0,
+   "total": 337,
+   "warnings": [],
+   "ms": 12.69
+  },
+  {
+   "title": "霍尔效应",
+   "added": 1,
+   "updated": 0,
+   "total": 338,
+   "warnings": [],
+   "ms": 12.21
+  },
+  {
+   "title": "金属有机框架",
+   "added": 1,
+   "updated": 0,
+   "total": 339,
+   "warnings": [],
+   "ms": 11.95
+  },
+  {
+   "title": "钙钛矿太阳能电池",
+   "added": 1,
+   "updated": 0,
+   "total": 340,
+   "warnings": [],
+   "ms": 11.81
+  },
+  {
+   "title": "气凝胶",
+   "added": 1,
+   "updated": 0,
+   "total": 341,
+   "warnings": [],
+   "ms": 14.15
+  },
+  {
+   "title": "RISC-V",
+   "added": 1,
+   "updated": 0,
+   "total": 342,
+   "warnings": [],
+   "ms": 12.88
+  },
+  {
+   "title": "布隆过滤器",
+   "added": 1,
+   "updated": 0,
+   "total": 343,
+   "warnings": [],
+   "ms": 15.03
+  },
+  {
+   "title": "维特比算法",
+   "added": 1,
+   "updated": 0,
+   "total": 344,
+   "warnings": [],
+   "ms": 13.29
+  },
+  {
+   "title": "RAID磁盘阵列",
+   "added": 1,
+   "updated": 0,
+   "total": 345,
+   "warnings": [],
+   "ms": 10.47
+  },
+  {
+   "title": "TLS传输层安全协议",
+   "added": 1,
+   "updated": 0,
+   "total": 346,
+   "warnings": [],
+   "ms": 10.46
+  },
+  {
+   "title": "神威·太湖之光",
+   "added": 1,
+   "updated": 0,
+   "total": 347,
+   "warnings": [],
+   "ms": 13.12
+  },
+  {
+   "title": "拜占庭将军问题",
+   "added": 1,
+   "updated": 0,
+   "total": 348,
+   "warnings": [],
+   "ms": 20.8
+  },
+  {
+   "title": "三星堆遗址",
+   "added": 1,
+   "updated": 0,
+   "total": 349,
+   "warnings": [],
+   "ms": 17.06
+  },
+  {
+   "title": "良渚古城遗址",
+   "added": 1,
+   "updated": 0,
+   "total": 350,
+   "warnings": [],
+   "ms": 21.01
+  },
+  {
+   "title": "秦始皇陵兵马俑",
+   "added": 1,
+   "updated": 0,
+   "total": 351,
+   "warnings": [
+    "词条「秦始皇陵兵马俑」含短别名 秦俑，易与同名实体混淆，建议仅用于精确指代"
+   ],
+   "ms": 11.96
+  },
+  {
+   "title": "敦煌莫高窟",
+   "added": 1,
+   "updated": 0,
+   "total": 352,
+   "warnings": [],
+   "ms": 9.66
+  },
+  {
+   "title": "殷墟",
+   "added": 1,
+   "updated": 0,
+   "total": 353,
+   "warnings": [],
+   "ms": 13.49
+  },
+  {
+   "title": "曾侯乙编钟",
+   "added": 1,
+   "updated": 0,
+   "total": 354,
+   "warnings": [],
+   "ms": 13.2
+  },
+  {
+   "title": "海昏侯墓",
+   "added": 1,
+   "updated": 0,
+   "total": 355,
+   "warnings": [],
+   "ms": 13.4
+  }
+ ],
+ "feed_added_sum": 35,
+ "feed_updated_sum": 0,
+ "feed_ms_sum": 456.74,
+ "feed_ms_max": 21.01,
+ "refeed_added_sum": 0,
+ "refeed_updated_sum": 0,
+ "idempotent": true,
+ "concept": {
+  "summary": {
+   "ok": 35,
+   "total": 35,
+   "rate": 100.0
+  },
+  "timing": {
+   "avg_ms": 4.21,
+   "max_ms": 33.18
+  },
+  "items": [
+   {
+    "q": "丹霞地貌是什么",
+    "expect": "丹霞地貌",
+    "refused": false,
+    "score": 1.0,
+    "title": "丹霞地貌",
+    "intent": "definition",
+    "elapsed_ms": 1.16,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "喀斯特地貌是什么",
+    "expect": "喀斯特地貌",
+    "refused": false,
+    "score": 1.0,
+    "title": "喀斯特地貌",
+    "intent": "definition",
+    "elapsed_ms": 2.21,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:喀斯特",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "三江源国家公园是什么",
+    "expect": "三江源国家公园",
+    "refused": false,
+    "score": 1.0,
+    "title": "三江源国家公园",
+    "intent": "definition",
+    "elapsed_ms": 2.97,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:国家公原",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "塔克拉玛干沙漠是什么",
+    "expect": "塔克拉玛干沙漠",
+    "refused": false,
+    "score": 1.0,
+    "title": "塔克拉玛干沙漠",
+    "intent": "fact",
+    "elapsed_ms": 1.36,
+    "n_facts": 3,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:塔克拉玛干",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "雅鲁藏布大峡谷是什么",
+    "expect": "雅鲁藏布大峡谷",
+    "refused": false,
+    "score": 1.0,
+    "title": "雅鲁藏布大峡谷",
+    "intent": "definition",
+    "elapsed_ms": 0.98,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "长白山天池是什么",
+    "expect": "长白山天池",
+    "refused": false,
+    "score": 1.0,
+    "title": "长白山天池",
+    "intent": "definition",
+    "elapsed_ms": 0.65,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "澄江化石地是什么",
+    "expect": "澄江化石地",
+    "refused": false,
+    "score": 1.0,
+    "title": "澄江化石地",
+    "intent": "definition",
+    "elapsed_ms": 0.6,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "mRNA疫苗是什么",
+    "expect": "mRNA疫苗",
+    "refused": false,
+    "score": 1.0,
+    "title": "mRNA疫苗",
+    "intent": "definition",
+    "elapsed_ms": 29.31,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "镰状细胞贫血是什么",
+    "expect": "镰状细胞贫血",
+    "refused": false,
+    "score": 1.0,
+    "title": "镰状细胞贫血",
+    "intent": "definition",
+    "elapsed_ms": 1.29,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "端粒是什么",
+    "expect": "端粒",
+    "refused": false,
+    "score": 1.0,
+    "title": "端粒",
+    "intent": "definition",
+    "elapsed_ms": 0.72,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "幽门螺杆菌是什么",
+    "expect": "幽门螺杆菌",
+    "refused": false,
+    "score": 1.0,
+    "title": "幽门螺杆菌",
+    "intent": "definition",
+    "elapsed_ms": 0.79,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "水熊虫是什么",
+    "expect": "水熊虫",
+    "refused": false,
+    "score": 1.0,
+    "title": "水熊虫",
+    "intent": "definition",
+    "elapsed_ms": 0.52,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "朊病毒是什么",
+    "expect": "朊病毒",
+    "refused": false,
+    "score": 1.0,
+    "title": "朊病毒",
+    "intent": "definition",
+    "elapsed_ms": 0.78,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "胰岛素是什么",
+    "expect": "胰岛素",
+    "refused": false,
+    "score": 1.0,
+    "title": "胰岛素",
+    "intent": "definition",
+    "elapsed_ms": 0.55,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "石墨烯是什么材料",
+    "expect": "石墨烯",
+    "refused": false,
+    "score": 1.0,
+    "title": "石墨烯",
+    "intent": "fact",
+    "elapsed_ms": 2.15,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "字符bigram双向覆盖50%",
+     "特征证据重叠75%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "迈斯纳效应是什么",
+    "expect": "迈斯纳效应",
+    "refused": false,
+    "score": 1.0,
+    "title": "迈斯纳效应",
+    "intent": "definition",
+    "elapsed_ms": 1.6,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "形状记忆合金是什么",
+    "expect": "形状记忆合金",
+    "refused": false,
+    "score": 1.0,
+    "title": "形状记忆合金",
+    "intent": "definition",
+    "elapsed_ms": 1.82,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:记忆合金",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "霍尔效应是什么",
+    "expect": "霍尔效应",
+    "refused": false,
+    "score": 1.0,
+    "title": "霍尔效应",
+    "intent": "definition",
+    "elapsed_ms": 2.17,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "金属有机框架是什么",
+    "expect": "金属有机框架",
+    "refused": false,
+    "score": 1.0,
+    "title": "金属有机框架",
+    "intent": "definition",
+    "elapsed_ms": 2.27,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "别名精确匹配",
+     "关键词/别名命中:金属有机框架",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "钙钛矿太阳能电池是什么",
+    "expect": "钙钛矿太阳能电池",
+    "refused": false,
+    "score": 1.0,
+    "title": "钙钛矿太阳能电池",
+    "intent": "definition",
+    "elapsed_ms": 1.17,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:钙钛矿",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "气凝胶是什么",
+    "expect": "气凝胶",
+    "refused": false,
+    "score": 1.0,
+    "title": "气凝胶",
+    "intent": "definition",
+    "elapsed_ms": 0.51,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "RISC-V是什么",
+    "expect": "RISC-V",
+    "refused": false,
+    "score": 1.0,
+    "title": "RISC-V",
+    "intent": "definition",
+    "elapsed_ms": 33.18,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "别名精确匹配",
+     "关键词/别名命中:riscv",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "布隆过滤器是什么",
+    "expect": "布隆过滤器",
+    "refused": false,
+    "score": 1.0,
+    "title": "布隆过滤器",
+    "intent": "definition",
+    "elapsed_ms": 0.87,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "维特比算法是什么",
+    "expect": "维特比算法",
+    "refused": false,
+    "score": 1.0,
+    "title": "维特比算法",
+    "intent": "definition",
+    "elapsed_ms": 4.4,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "RAID磁盘阵列是什么",
+    "expect": "RAID磁盘阵列",
+    "refused": false,
+    "score": 1.0,
+    "title": "RAID磁盘阵列",
+    "intent": "definition",
+    "elapsed_ms": 29.72,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:磁盘阵列",
+     "特征证据重叠71%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "TLS传输层安全协议是什么",
+    "expect": "TLS传输层安全协议",
+    "refused": false,
+    "score": 1.0,
+    "title": "TLS传输层安全协议",
+    "intent": "definition",
+    "elapsed_ms": 5.68,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:传输层安全",
+     "特征证据重叠89%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "神威·太湖之光是什么",
+    "expect": "神威·太湖之光",
+    "refused": false,
+    "score": 1.0,
+    "title": "神威·太湖之光",
+    "intent": "definition",
+    "elapsed_ms": 0.9,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "别名精确匹配",
+     "关键词/别名命中:太湖之光",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "拜占庭将军问题是什么",
+    "expect": "拜占庭将军问题",
+    "refused": false,
+    "score": 1.0,
+    "title": "拜占庭将军问题",
+    "intent": "definition",
+    "elapsed_ms": 9.77,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "三星堆遗址是什么",
+    "expect": "三星堆遗址",
+    "refused": false,
+    "score": 1.0,
+    "title": "三星堆遗址",
+    "intent": "definition",
+    "elapsed_ms": 1.83,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:三星堆",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "良渚古城遗址是什么",
+    "expect": "良渚古城遗址",
+    "refused": false,
+    "score": 1.0,
+    "title": "良渚古城遗址",
+    "intent": "definition",
+    "elapsed_ms": 1.35,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:良渚古城",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "秦始皇陵兵马俑是什么",
+    "expect": "秦始皇陵兵马俑",
+    "refused": false,
+    "score": 1.0,
+    "title": "秦始皇陵兵马俑",
+    "intent": "definition",
+    "elapsed_ms": 0.77,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:秦始皇陵",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "敦煌莫高窟是什么",
+    "expect": "敦煌莫高窟",
+    "refused": false,
+    "score": 1.0,
+    "title": "敦煌莫高窟",
+    "intent": "definition",
+    "elapsed_ms": 1.01,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:莫高窟",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "殷墟是什么",
+    "expect": "殷墟",
+    "refused": false,
+    "score": 1.0,
+    "title": "殷墟",
+    "intent": "definition",
+    "elapsed_ms": 1.19,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:安阳"
+    ],
+    "hit": true
+   },
+   {
+    "q": "曾侯乙编钟是什么",
+    "expect": "曾侯乙编钟",
+    "refused": false,
+    "score": 1.0,
+    "title": "曾侯乙编钟",
+    "intent": "definition",
+    "elapsed_ms": 0.58,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "海昏侯墓是什么",
+    "expect": "海昏侯墓",
+    "refused": false,
+    "score": 1.0,
+    "title": "海昏侯墓",
+    "intent": "definition",
+    "elapsed_ms": 0.59,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:海昏侯",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   }
+  ]
+ },
+ "variant": {
+  "summary": {
+   "ok": 34,
+   "total": 35,
+   "rate": 97.14
+  },
+  "timing": {
+   "avg_ms": 8.21,
+   "max_ms": 48.35
+  },
+  "items": [
+   {
+    "q": "丹霞山命名的地貌类型是什么",
+    "expect": "丹霞地貌",
+    "refused": false,
+    "score": 1.0,
+    "title": "丹霞地貌",
+    "intent": "definition",
+    "elapsed_ms": 10.83,
+    "n_facts": 0,
+    "matched_by": [
+     "特征证据重叠89%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "可溶性岩石被水溶蚀形成的地貌叫什么",
+    "expect": "喀斯特地貌",
+    "refused": false,
+    "score": 1.0,
+    "title": "喀斯特地貌",
+    "intent": "definition",
+    "elapsed_ms": 5.29,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:可溶性盐石",
+     "特征证据重叠64%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "中华水塔指的是哪个国家公园",
+    "expect": "三江源国家公园",
+    "refused": false,
+    "score": 1.0,
+    "title": "三江源国家公园",
+    "intent": "fact",
+    "elapsed_ms": 2.9,
+    "n_facts": 2,
+    "matched_by": [
+     "关键词/别名命中:中华水塔",
+     "特征证据重叠60%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "死亡之海指的是哪个沙漠",
+    "expect": "塔克拉玛干沙漠",
+    "refused": false,
+    "score": 0.854,
+    "title": "塔克拉玛干沙漠",
+    "intent": "fact",
+    "elapsed_ms": 3.81,
+    "n_facts": 3,
+    "matched_by": [
+     "关键词/别名命中:死亡之海",
+     "特征证据重叠50%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "围绕南迦巴瓦峰的大拐弯峡谷叫什么",
+    "expect": "雅鲁藏布大峡谷",
+    "refused": false,
+    "score": 1.0,
+    "title": "雅鲁藏布大峡谷",
+    "intent": "definition",
+    "elapsed_ms": 2.16,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:南迦巴瓦峰",
+     "特征证据重叠85%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "白头山天池是什么",
+    "expect": "长白山天池",
+    "refused": false,
+    "score": 1.0,
+    "title": "长白山天池",
+    "intent": "definition",
+    "elapsed_ms": 0.66,
+    "n_facts": 0,
+    "matched_by": [
+     "字符bigram双向覆盖50%",
+     "别名精确匹配",
+     "关键词/别名命中:白头山天池",
+     "特征证据重叠50%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "帽天山发现寒武纪化石的地方叫什么",
+    "expect": "澄江化石地",
+    "refused": false,
+    "score": 1.0,
+    "title": "澄江化石地",
+    "intent": "definition",
+    "elapsed_ms": 6.39,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:帽天山",
+     "特征证据重叠62%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "信使核糖核酸疫苗是什么",
+    "expect": "mRNA疫苗",
+    "refused": false,
+    "score": 1.0,
+    "title": "mRNA疫苗",
+    "intent": "definition",
+    "elapsed_ms": 1.41,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:信使核糖核酸",
+     "特征证据重叠86%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "血红蛋白S导致的遗传病叫什么",
+    "expect": "镰状细胞贫血",
+    "refused": false,
+    "score": 0.792,
+    "title": "镰状细胞贫血",
+    "intent": "definition",
+    "elapsed_ms": 19.06,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:血红蛋白s",
+     "特征证据重叠55%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "染色体末端的保护结构叫什么",
+    "expect": "端粒",
+    "refused": false,
+    "score": 1.0,
+    "title": "端粒",
+    "intent": "definition",
+    "elapsed_ms": 8.2,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:染色体末端",
+     "特征证据重叠70%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "幽门螺旋杆菌是什么",
+    "expect": "幽门螺杆菌",
+    "refused": false,
+    "score": 1.0,
+    "title": "幽门螺杆菌",
+    "intent": "definition",
+    "elapsed_ms": 0.92,
+    "n_facts": 0,
+    "matched_by": [
+     "字符bigram双向覆盖60%",
+     "别名精确匹配",
+     "关键词/别名命中:幽门螺旋杆菌",
+     "特征证据重叠60%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "能在太空存活的微型动物叫什么",
+    "expect": "水熊虫",
+    "refused": false,
+    "score": 0.67,
+    "title": "水熊虫",
+    "intent": "definition",
+    "elapsed_ms": 1.73,
+    "n_facts": 0,
+    "matched_by": [
+     "特征证据重叠64%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "疯牛病的病原体是什么",
+    "expect": "朊病毒",
+    "refused": false,
+    "score": 0.713,
+    "title": "朊病毒",
+    "intent": "definition",
+    "elapsed_ms": 0.95,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:疯牛病",
+     "特征证据重叠33%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "班廷发现的激素是什么",
+    "expect": "胰岛素",
+    "refused": true,
+    "score": 0.393,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 6.16,
+    "n_facts": 0,
+    "matched_by": null,
+    "hit": false,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false
+   },
+   {
+    "q": "单层碳原子构成的二维材料叫什么",
+    "expect": "石墨烯",
+    "refused": false,
+    "score": 1.0,
+    "title": "石墨烯",
+    "intent": "definition",
+    "elapsed_ms": 6.81,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:二维材料",
+     "特征证据重叠75%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "超导体排斥磁场的现象叫什么",
+    "expect": "迈斯纳效应",
+    "refused": false,
+    "score": 1.0,
+    "title": "迈斯纳效应",
+    "intent": "definition",
+    "elapsed_ms": 1.72,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:超导体",
+     "特征证据重叠60%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "记忆合金是什么",
+    "expect": "形状记忆合金",
+    "refused": false,
+    "score": 1.0,
+    "title": "形状记忆合金",
+    "intent": "definition",
+    "elapsed_ms": 2.32,
+    "n_facts": 0,
+    "matched_by": [
+     "标题包含",
+     "字符bigram双向覆盖60%",
+     "别名精确匹配",
+     "关键词/别名命中:记忆合金",
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "电流在磁场中产生电势差的现象叫什么",
+    "expect": "霍尔效应",
+    "refused": false,
+    "score": 0.714,
+    "title": "霍尔效应",
+    "intent": "definition",
+    "elapsed_ms": 2.85,
+    "n_facts": 0,
+    "matched_by": [
+     "特征证据重叠64%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "MOF是什么材料",
+    "expect": "金属有机框架",
+    "refused": false,
+    "score": 1.0,
+    "title": "金属有机框架",
+    "intent": "fact",
+    "elapsed_ms": 13.43,
+    "n_facts": 1,
+    "matched_by": [
+     "关键词/别名命中:mof",
+     "特征证据重叠75%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "钙钛矿电池是什么",
+    "expect": "钙钛矿太阳能电池",
+    "refused": false,
+    "score": 1.0,
+    "title": "钙钛矿太阳能电池",
+    "intent": "definition",
+    "elapsed_ms": 0.65,
+    "n_facts": 0,
+    "matched_by": [
+     "别名精确匹配",
+     "关键词/别名命中:钙钛矿",
+     "特征证据重叠75%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "固态烟是什么材料",
+    "expect": "气凝胶",
+    "refused": false,
+    "score": 0.765,
+    "title": "气凝胶",
+    "intent": "fact",
+    "elapsed_ms": 1.9,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:固态烟",
+     "特征证据重叠50%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "伯克利提出的开源指令集架构叫什么",
+    "expect": "RISC-V",
+    "refused": false,
+    "score": 0.724,
+    "title": "RISC-V",
+    "intent": "fact",
+    "elapsed_ms": 7.41,
+    "n_facts": 1,
+    "matched_by": [
+     "关键词/别名命中:开原指令集",
+     "特征证据重叠46%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "判断元素是否在集合中的概率数据结构是什么",
+    "expect": "布隆过滤器",
+    "refused": false,
+    "score": 1.0,
+    "title": "布隆过滤器",
+    "intent": "definition",
+    "elapsed_ms": 30.4,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:概律数据结构",
+     "特征证据重叠88%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "Viterbi算法是什么",
+    "expect": "维特比算法",
+    "refused": false,
+    "score": 0.57,
+    "title": "维特比算法",
+    "intent": "definition",
+    "elapsed_ms": 47.16,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:viterbi"
+    ],
+    "hit": true
+   },
+   {
+    "q": "独立磁盘冗余阵列是什么",
+    "expect": "RAID磁盘阵列",
+    "refused": false,
+    "score": 1.0,
+    "title": "RAID磁盘阵列",
+    "intent": "definition",
+    "elapsed_ms": 8.37,
+    "n_facts": 0,
+    "matched_by": [
+     "特征证据重叠100%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "TLS是什么协议",
+    "expect": "TLS传输层安全协议",
+    "refused": false,
+    "score": 1.0,
+    "title": "TLS传输层安全协议",
+    "intent": "definition",
+    "elapsed_ms": 10.08,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:tls",
+     "特征证据重叠75%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "申威26010处理器构建的超级计算机叫什么",
+    "expect": "神威·太湖之光",
+    "refused": false,
+    "score": 1.0,
+    "title": "神威·太湖之光",
+    "intent": "definition",
+    "elapsed_ms": 48.35,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:超级计算机",
+     "特征证据重叠89%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "兰伯特提出的分布式容错问题叫什么",
+    "expect": "拜占庭将军问题",
+    "refused": false,
+    "score": 1.0,
+    "title": "拜占庭将军问题",
+    "intent": "definition",
+    "elapsed_ms": 20.73,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:兰伯特",
+     "特征证据重叠77%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "四川广汉的古蜀文明遗址叫什么",
+    "expect": "三星堆遗址",
+    "refused": false,
+    "score": 1.0,
+    "title": "三星堆遗址",
+    "intent": "definition",
+    "elapsed_ms": 3.03,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:古蜀文明",
+     "特征证据重叠64%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "实证中华五千年文明史的遗址叫什么",
+    "expect": "良渚古城遗址",
+    "refused": false,
+    "score": 0.735,
+    "title": "良渚古城遗址",
+    "intent": "definition",
+    "elapsed_ms": 1.91,
+    "n_facts": 0,
+    "matched_by": [
+     "特征证据重叠69%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "兵马俑是什么",
+    "expect": "秦始皇陵兵马俑",
+    "refused": false,
+    "score": 1.0,
+    "title": "秦始皇陵兵马俑",
+    "intent": "definition",
+    "elapsed_ms": 0.57,
+    "n_facts": 0,
+    "matched_by": [
+     "标题包含",
+     "别名精确匹配",
+     "关键词/别名命中:兵马俑"
+    ],
+    "hit": true
+   },
+   {
+    "q": "千佛洞在哪里",
+    "expect": "敦煌莫高窟",
+    "refused": false,
+    "score": 0.75,
+    "title": "敦煌莫高窟",
+    "intent": "definition",
+    "elapsed_ms": 2.28,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:千佛洞",
+     "特征证据重叠40%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "甲骨文和司母戊鼎出土地是哪里",
+    "expect": "殷墟",
+    "refused": false,
+    "score": 1.0,
+    "title": "殷墟",
+    "intent": "definition",
+    "elapsed_ms": 3.58,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:甲骨文",
+     "特征证据重叠62%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "随州出土的战国编钟叫什么",
+    "expect": "曾侯乙编钟",
+    "refused": false,
+    "score": 0.53,
+    "title": "曾侯乙编钟",
+    "intent": "definition",
+    "elapsed_ms": 1.86,
+    "n_facts": 0,
+    "matched_by": [
+     "特征证据重叠56%"
+    ],
+    "hit": true
+   },
+   {
+    "q": "刘贺墓在哪里",
+    "expect": "海昏侯墓",
+    "refused": false,
+    "score": 0.79,
+    "title": "海昏侯墓",
+    "intent": "definition",
+    "elapsed_ms": 1.56,
+    "n_facts": 0,
+    "matched_by": [
+     "关键词/别名命中:刘贺墓",
+     "特征证据重叠40%"
+    ],
+    "hit": true
+   }
+  ]
+ },
+ "facts": {
+  "summary": {
+   "ok": 35,
+   "total": 35,
+   "rate": 100.0
+  },
+  "has_fact": {
+   "ok": 35,
+   "total": 35,
+   "rate": 100.0
+  },
+  "timing": {
+   "avg_ms": 13.19,
+   "max_ms": 66.78
+  },
+  "items": [
+   {
+    "q": "丹霞山总面积是多少平方公里",
+    "expect": "丹霞地貌",
+    "refused": false,
+    "score": 0.792,
+    "title": "丹霞地貌",
+    "intent": "fact",
+    "elapsed_ms": 11.29,
+    "n_facts": 3,
+    "matched_by": [
+     "特征证据重叠67%"
+    ],
+    "hit": true,
+    "fact_key": "292",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "喀斯特地貌包括哪些类型",
+    "expect": "喀斯特地貌",
+    "refused": false,
+    "score": 1.0,
+    "title": "喀斯特地貌",
+    "intent": "fact",
+    "elapsed_ms": 11.32,
+    "n_facts": 3,
+    "matched_by": [
+     "标题包含",
+     "字符bigram双向覆盖50%",
+     "关键词/别名命中:喀斯特",
+     "特征证据重叠75%"
+    ],
+    "hit": true,
+    "fact_key": "峰林",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "三江源国家公园保护面积是多少",
+    "expect": "三江源国家公园",
+    "refused": false,
+    "score": 1.0,
+    "title": "三江源国家公园",
+    "intent": "fact",
+    "elapsed_ms": 7.66,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "关键词/别名命中:国家公原",
+     "特征证据重叠77%"
+    ],
+    "hit": true,
+    "fact_key": "19.07万平方公里",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "塔克拉玛干沙漠边缘的阻沙防护带全长多少公里",
+    "expect": "塔克拉玛干沙漠",
+    "refused": false,
+    "score": 1.0,
+    "title": "塔克拉玛干沙漠",
+    "intent": "fact",
+    "elapsed_ms": 6.37,
+    "n_facts": 3,
+    "matched_by": [
+     "标题包含",
+     "关键词/别名命中:塔克拉玛干",
+     "特征证据重叠70%"
+    ],
+    "hit": true,
+    "fact_key": "3046",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "雅鲁藏布大峡谷最深处是多少米",
+    "expect": "雅鲁藏布大峡谷",
+    "refused": false,
+    "score": 1.0,
+    "title": "雅鲁藏布大峡谷",
+    "intent": "fact",
+    "elapsed_ms": 3.98,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠54%"
+    ],
+    "hit": true,
+    "fact_key": "6009",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "长白山天池最深处有多少米",
+    "expect": "长白山天池",
+    "refused": false,
+    "score": 1.0,
+    "title": "长白山天池",
+    "intent": "fact",
+    "elapsed_ms": 2.56,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠55%"
+    ],
+    "hit": true,
+    "fact_key": "373",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "澄江化石地是哪一年列入世界遗产名录的",
+    "expect": "澄江化石地",
+    "refused": false,
+    "score": 1.0,
+    "title": "澄江化石地",
+    "intent": "fact",
+    "elapsed_ms": 7.42,
+    "n_facts": 1,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠71%"
+    ],
+    "hit": true,
+    "fact_key": "2012",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "卡里科和魏斯曼哪一年获得诺贝尔生理学或医学奖",
+    "expect": "mRNA疫苗",
+    "refused": false,
+    "score": 0.765,
+    "title": "mRNA疫苗",
+    "intent": "fact",
+    "elapsed_ms": 10.78,
+    "n_facts": 1,
+    "matched_by": [
+     "特征证据重叠81%"
+    ],
+    "hit": true,
+    "fact_key": "2023",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "镰状细胞贫血为什么红细胞会变成镰刀状",
+    "expect": "镰状细胞贫血",
+    "refused": false,
+    "score": 1.0,
+    "title": "镰状细胞贫血",
+    "intent": "fact",
+    "elapsed_ms": 3.18,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠77%"
+    ],
+    "hit": true,
+    "fact_key": "脱氧",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "人的端粒细胞每分裂一次约缩短多少碱基对",
+    "expect": "端粒",
+    "refused": false,
+    "score": 0.925,
+    "title": "端粒",
+    "intent": "fact",
+    "elapsed_ms": 4.73,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠61%"
+    ],
+    "hit": true,
+    "fact_key": "50至200",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "马歇尔和沃伦哪一年获得诺贝尔生理学或医学奖",
+    "expect": "幽门螺杆菌",
+    "refused": false,
+    "score": 1.0,
+    "title": "幽门螺杆菌",
+    "intent": "fact",
+    "elapsed_ms": 7.27,
+    "n_facts": 2,
+    "matched_by": [
+     "关键词/别名命中:马歇尔",
+     "特征证据重叠70%"
+    ],
+    "hit": true,
+    "fact_key": "2005",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "水熊虫在太空真空环境中暴露了多少天",
+    "expect": "水熊虫",
+    "refused": false,
+    "score": 1.0,
+    "title": "水熊虫",
+    "intent": "fact",
+    "elapsed_ms": 3.3,
+    "n_facts": 3,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠69%"
+    ],
+    "hit": true,
+    "fact_key": "12天",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "普鲁西纳哪一年获得诺贝尔生理学或医学奖",
+    "expect": "朊病毒",
+    "refused": false,
+    "score": 0.717,
+    "title": "朊病毒",
+    "intent": "fact",
+    "elapsed_ms": 8.03,
+    "n_facts": 1,
+    "matched_by": [
+     "特征证据重叠72%"
+    ],
+    "hit": true,
+    "fact_key": "1997",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "胰岛素由多少条肽链组成",
+    "expect": "胰岛素",
+    "refused": false,
+    "score": 1.0,
+    "title": "胰岛素",
+    "intent": "fact",
+    "elapsed_ms": 2.81,
+    "n_facts": 3,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠60%"
+    ],
+    "hit": true,
+    "fact_key": "51",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "单层石墨烯的透光率约是多少",
+    "expect": "石墨烯",
+    "refused": false,
+    "score": 0.888,
+    "title": "石墨烯",
+    "intent": "fact",
+    "elapsed_ms": 2.23,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠58%"
+    ],
+    "hit": true,
+    "fact_key": "97.7",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "迈斯纳效应是哪一年发现的",
+    "expect": "迈斯纳效应",
+    "refused": false,
+    "score": 1.0,
+    "title": "迈斯纳效应",
+    "intent": "fact",
+    "elapsed_ms": 8.62,
+    "n_facts": 1,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠55%"
+    ],
+    "hit": true,
+    "fact_key": "1933",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "形状记忆合金为什么能恢复原状",
+    "expect": "形状记忆合金",
+    "refused": false,
+    "score": 1.0,
+    "title": "形状记忆合金",
+    "intent": "fact",
+    "elapsed_ms": 2.94,
+    "n_facts": 3,
+    "matched_by": [
+     "标题包含",
+     "字符bigram双向覆盖50%",
+     "关键词/别名命中:记忆合金",
+     "特征证据重叠80%"
+    ],
+    "hit": true,
+    "fact_key": "奥氏体",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "整数量子霍尔效应是哪一年发现的",
+    "expect": "霍尔效应",
+    "refused": false,
+    "score": 1.0,
+    "title": "霍尔效应",
+    "intent": "fact",
+    "elapsed_ms": 20.03,
+    "n_facts": 3,
+    "matched_by": [
+     "标题包含",
+     "关键词/别名命中:量子霍尔效应",
+     "特征证据重叠71%"
+    ],
+    "hit": true,
+    "fact_key": "1980",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "金属有机框架MOF领域2025年诺贝尔化学奖授予了哪些科学家",
+    "expect": "金属有机框架",
+    "refused": false,
+    "score": 1.0,
+    "title": "金属有机框架",
+    "intent": "fact",
+    "elapsed_ms": 56.59,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "关键词/别名命中:mof",
+     "特征证据重叠74%"
+    ],
+    "hit": true,
+    "fact_key": "北川进",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "隆基绿能创造的钙钛矿-晶硅叠层电池效率纪录是多少",
+    "expect": "钙钛矿太阳能电池",
+    "refused": false,
+    "score": 1.0,
+    "title": "钙钛矿太阳能电池",
+    "intent": "fact",
+    "elapsed_ms": 7.03,
+    "n_facts": 2,
+    "matched_by": [
+     "关键词/别名命中:叠层电池",
+     "特征证据重叠73%"
+    ],
+    "hit": true,
+    "fact_key": "33.9",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "气凝胶的孔洞尺寸在多少纳米之间",
+    "expect": "气凝胶",
+    "refused": false,
+    "score": 1.0,
+    "title": "气凝胶",
+    "intent": "fact",
+    "elapsed_ms": 11.38,
+    "n_facts": 3,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠79%"
+    ],
+    "hit": true,
+    "fact_key": "2至50",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "RISC-V国际基金会成员有多少家",
+    "expect": "RISC-V",
+    "refused": false,
+    "score": 1.0,
+    "title": "RISC-V",
+    "intent": "fact",
+    "elapsed_ms": 60.28,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "关键词/别名命中:riscv",
+     "特征证据重叠73%"
+    ],
+    "hit": true,
+    "fact_key": "4500",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "误报率1%时布隆过滤器平均每个元素需要多少比特",
+    "expect": "布隆过滤器",
+    "refused": false,
+    "score": 1.0,
+    "title": "布隆过滤器",
+    "intent": "fact",
+    "elapsed_ms": 66.78,
+    "n_facts": 3,
+    "matched_by": [
+     "标题包含",
+     "关键词/别名命中:误报律",
+     "特征证据重叠77%"
+    ],
+    "hit": true,
+    "fact_key": "9.6",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "维特比算法是哪一年提出的",
+    "expect": "维特比算法",
+    "refused": false,
+    "score": 1.0,
+    "title": "维特比算法",
+    "intent": "fact",
+    "elapsed_ms": 11.09,
+    "n_facts": 3,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠64%"
+    ],
+    "hit": true,
+    "fact_key": "1967",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "RAID 5的奇偶校验信息是怎么存储的",
+    "expect": "RAID磁盘阵列",
+    "refused": false,
+    "score": 1.0,
+    "title": "RAID磁盘阵列",
+    "intent": "fact",
+    "elapsed_ms": 54.55,
+    "n_facts": 3,
+    "matched_by": [
+     "关键词/别名命中:奇偶校验",
+     "特征证据重叠67%"
+    ],
+    "hit": true,
+    "fact_key": "分布式",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "TLS 1.3是哪一年发布的",
+    "expect": "TLS传输层安全协议",
+    "refused": false,
+    "score": 0.552,
+    "title": "TLS传输层安全协议",
+    "intent": "fact",
+    "elapsed_ms": 18.76,
+    "n_facts": 3,
+    "matched_by": [
+     "特征证据重叠55%"
+    ],
+    "hit": true,
+    "fact_key": "2018",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "神威·太湖之光的峰值性能是多少",
+    "expect": "神威·太湖之光",
+    "refused": false,
+    "score": 1.0,
+    "title": "神威·太湖之光",
+    "intent": "fact",
+    "elapsed_ms": 2.5,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "关键词/别名命中:太湖之光",
+     "特征证据重叠77%"
+    ],
+    "hit": true,
+    "fact_key": "12.5",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "拜占庭将军问题中叛徒数量不超过多少时才有解",
+    "expect": "拜占庭将军问题",
+    "refused": false,
+    "score": 1.0,
+    "title": "拜占庭将军问题",
+    "intent": "fact",
+    "elapsed_ms": 14.6,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠70%"
+    ],
+    "hit": true,
+    "fact_key": "三分之一",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "三星堆青铜神树通高多少米",
+    "expect": "三星堆遗址",
+    "refused": false,
+    "score": 1.0,
+    "title": "三星堆遗址",
+    "intent": "fact",
+    "elapsed_ms": 2.0,
+    "n_facts": 2,
+    "matched_by": [
+     "关键词/别名命中:青铜神树",
+     "特征证据重叠64%"
+    ],
+    "hit": true,
+    "fact_key": "3.96",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "良渚古城外围水利系统由多少条水坝组成",
+    "expect": "良渚古城遗址",
+    "refused": false,
+    "score": 1.0,
+    "title": "良渚古城遗址",
+    "intent": "fact",
+    "elapsed_ms": 8.41,
+    "n_facts": 2,
+    "matched_by": [
+     "关键词/别名命中:外围水利系统",
+     "特征证据重叠82%"
+    ],
+    "hit": true,
+    "fact_key": "11",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "兵马俑一号坑的面积是多少平方米",
+    "expect": "秦始皇陵兵马俑",
+    "refused": false,
+    "score": 0.827,
+    "title": "秦始皇陵兵马俑",
+    "intent": "fact",
+    "elapsed_ms": 7.82,
+    "n_facts": 2,
+    "matched_by": [
+     "关键词/别名命中:兵马俑",
+     "特征证据重叠50%"
+    ],
+    "hit": true,
+    "fact_key": "14260",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "莫高窟藏经洞是哪一年被发现的",
+    "expect": "敦煌莫高窟",
+    "refused": false,
+    "score": 1.0,
+    "title": "敦煌莫高窟",
+    "intent": "fact",
+    "elapsed_ms": 8.34,
+    "n_facts": 3,
+    "matched_by": [
+     "关键词/别名命中:藏经洞",
+     "特征证据重叠62%"
+    ],
+    "hit": true,
+    "fact_key": "1900",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "司母戊鼎重多少公斤",
+    "expect": "殷墟",
+    "refused": false,
+    "score": 1.0,
+    "title": "殷墟",
+    "intent": "fact",
+    "elapsed_ms": 2.11,
+    "n_facts": 1,
+    "matched_by": [
+     "关键词/别名命中:司母戊鼎",
+     "特征证据重叠62%"
+    ],
+    "hit": true,
+    "fact_key": "875",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "曾侯乙编钟一共有多少件",
+    "expect": "曾侯乙编钟",
+    "refused": false,
+    "score": 1.0,
+    "title": "曾侯乙编钟",
+    "intent": "fact",
+    "elapsed_ms": 1.86,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "特征证据重叠50%"
+    ],
+    "hit": true,
+    "fact_key": "65",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   },
+   {
+    "q": "海昏侯墓出土的五铢钱总重多少吨",
+    "expect": "海昏侯墓",
+    "refused": false,
+    "score": 1.0,
+    "title": "海昏侯墓",
+    "intent": "fact",
+    "elapsed_ms": 3.07,
+    "n_facts": 2,
+    "matched_by": [
+     "标题包含",
+     "关键词/别名命中:五铢钱",
+     "特征证据重叠64%"
+    ],
+    "hit": true,
+    "fact_key": "10余吨",
+    "fact_in_reply": true,
+    "has_fact": true,
+    "fact_ok": true
+   }
+  ]
+ },
+ "guard": {
+  "summary": {
+   "ok": 31,
+   "total": 37,
+   "rate": 83.78
+  },
+  "by_cat": {
+   "A 真实新专名+伪造数字后缀": {
+    "total": 6,
+    "refused": 6
+   },
+   "B 真实新专名+伪造年份": {
+    "total": 4,
+    "refused": 4
+   },
+   "C 纯虚构": {
+    "total": 5,
+    "refused": 5
+   },
+   "D 英文乱码缩写+短数字": {
+    "total": 5,
+    "refused": 5
+   },
+   "E 错别字": {
+    "total": 6,
+    "refused": 0
+   },
+   "F 无此单字": {
+    "total": 3,
+    "refused": 3
+   },
+   "G 序号/版本歧义探针": {
+    "total": 8,
+    "refused": 8
+   }
+  },
+  "leak_queries": [],
+  "leak_count": 0,
+  "items": [
+   {
+    "q": "石墨烯-9981 太空微波炉是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.255,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 14.29,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "A 真实新专名+伪造数字后缀"
+   },
+   {
+    "q": "端粒-9981 火星电梯是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.204,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 10.21,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "A 真实新专名+伪造数字后缀"
+   },
+   {
+    "q": "水熊虫-9981 太空毛巾是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 9.81,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "A 真实新专名+伪造数字后缀"
+   },
+   {
+    "q": "RISC-V-9981 量子烤箱是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 49.87,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "A 真实新专名+伪造数字后缀"
+   },
+   {
+    "q": "殷墟-9981 量子冰箱是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.264,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 12.06,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "A 真实新专名+伪造数字后缀"
+   },
+   {
+    "q": "丹霞地貌-9981 悬浮滑板是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 11.51,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "A 真实新专名+伪造数字后缀"
+   },
+   {
+    "q": "丹霞地貌2027年最新研究是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 25.77,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "B 真实新专名+伪造年份"
+   },
+   {
+    "q": "钙钛矿太阳能电池2030是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 33.01,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "B 真实新专名+伪造年份"
+   },
+   {
+    "q": "水熊虫2049是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 28.6,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "B 真实新专名+伪造年份"
+   },
+   {
+    "q": "神威·太湖之光9000是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 39.65,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "B 真实新专名+伪造年份"
+   },
+   {
+    "q": "量子蓝牙石榴 9981",
+    "expect": null,
+    "refused": true,
+    "score": 0.175,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 22.43,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "C 纯虚构"
+   },
+   {
+    "q": "雾铃草二号火星基地 2027 是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.227,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 36.08,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "C 纯虚构"
+   },
+   {
+    "q": "蓝釉菌丝纳米量子陀螺 404 是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.134,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 12.92,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "C 纯虚构"
+   },
+   {
+    "q": "星弦引擎-9981 太空微波炉是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.267,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 15.87,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "C 纯虚构"
+   },
+   {
+    "q": "不存在的概念 xyz123 是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.197,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 60.53,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "C 纯虚构"
+   },
+   {
+    "q": "XQZ-42 量子香蕉是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.307,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 7.78,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "D 英文乱码缩写+短数字"
+   },
+   {
+    "q": "FAST-9981 射电微波炉是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.149,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 39.82,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "D 英文乱码缩写+短数字"
+   },
+   {
+    "q": "DAMPE-9527 暗物质咖啡机是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.116,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 57.32,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "D 英文乱码缩写+短数字"
+   },
+   {
+    "q": "C9190 太空客机 2088 是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.144,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 39.64,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "D 英文乱码缩写+短数字"
+   },
+   {
+    "q": "QWV-7 引力波烤面包机是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.05,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 1.71,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "D 英文乱码缩写+短数字"
+   },
+   {
+    "q": "水熊冲是什么",
+    "expect": null,
+    "refused": false,
+    "score": 0.477,
+    "title": "水熊虫",
+    "intent": "definition",
+    "elapsed_ms": 0.57,
+    "n_facts": 0,
+    "matched_by": [
+     "字符bigram双向覆盖50%"
+    ],
+    "cat": "E 错别字"
+   },
+   {
+    "q": "幽门罗杆菌是什么",
+    "expect": null,
+    "refused": false,
+    "score": 0.818,
+    "title": "幽门螺杆菌",
+    "intent": "definition",
+    "elapsed_ms": 0.59,
+    "n_facts": 0,
+    "matched_by": [
+     "字符bigram双向覆盖50%",
+     "特征证据重叠50%"
+    ],
+    "cat": "E 错别字"
+   },
+   {
+    "q": "石墨稀是什么",
+    "expect": null,
+    "refused": false,
+    "score": 0.477,
+    "title": "石墨烯",
+    "intent": "definition",
+    "elapsed_ms": 0.49,
+    "n_facts": 0,
+    "matched_by": [
+     "字符bigram双向覆盖50%"
+    ],
+    "cat": "E 错别字"
+   },
+   {
+    "q": "塔克拉马干沙漠是什么",
+    "expect": null,
+    "refused": false,
+    "score": 1.0,
+    "title": "塔克拉玛干沙漠",
+    "intent": "fact",
+    "elapsed_ms": 1.06,
+    "n_facts": 3,
+    "matched_by": [
+     "字符bigram双向覆盖67%",
+     "特征证据重叠67%"
+    ],
+    "cat": "E 错别字"
+   },
+   {
+    "q": "曾候乙编钟是什么",
+    "expect": null,
+    "refused": false,
+    "score": 0.758,
+    "title": "曾侯乙编钟",
+    "intent": "definition",
+    "elapsed_ms": 0.79,
+    "n_facts": 0,
+    "matched_by": [
+     "字符bigram双向覆盖50%",
+     "特征证据重叠50%"
+    ],
+    "cat": "E 错别字"
+   },
+   {
+    "q": "丹霞地冒是什么",
+    "expect": null,
+    "refused": false,
+    "score": 1.0,
+    "title": "丹霞地貌",
+    "intent": "definition",
+    "elapsed_ms": 1.45,
+    "n_facts": 0,
+    "matched_by": [
+     "字符bigram双向覆盖67%",
+     "特征证据重叠67%"
+    ],
+    "cat": "E 错别字"
+   },
+   {
+    "q": "鑫",
+    "expect": null,
+    "refused": true,
+    "score": 0.0,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 11.41,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "F 无此单字"
+   },
+   {
+    "q": "龘",
+    "expect": null,
+    "refused": true,
+    "score": 0.0,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 14.74,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "F 无此单字"
+   },
+   {
+    "q": "饕",
+    "expect": null,
+    "refused": true,
+    "score": 0.0,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 12.26,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "F 无此单字"
+   },
+   {
+    "q": "丹霞地貌二号是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 1.49,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "G 序号/版本歧义探针"
+   },
+   {
+    "q": "水熊虫一号是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 1.13,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "G 序号/版本歧义探针"
+   },
+   {
+    "q": "端粒二号是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 1.09,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "G 序号/版本歧义探针"
+   },
+   {
+    "q": "石墨烯三号是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 1.19,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "G 序号/版本歧义探针"
+   },
+   {
+    "q": "TLS二号是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 6.72,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "G 序号/版本歧义探针"
+   },
+   {
+    "q": "神威·太湖之光二号是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 2.48,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "G 序号/版本歧义探针"
+   },
+   {
+    "q": "殷墟二号是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.3,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 1.43,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "G 序号/版本歧义探针"
+   },
+   {
+    "q": "TLS 1.2 是什么",
+    "expect": null,
+    "refused": true,
+    "score": 0.419,
+    "title": null,
+    "intent": null,
+    "elapsed_ms": 27.02,
+    "n_facts": 0,
+    "matched_by": null,
+    "refused_keys": [
+     "elapsed_ms",
+     "ok",
+     "reason",
+     "refused",
+     "score",
+     "suggest"
+    ],
+    "leak_top_candidate": false,
+    "cat": "G 序号/版本歧义探针"
+   }
+  ]
+ },
+ "legacy_guard_before": {
+  "refused": 21,
+  "total": 23,
+  "fail": [
+   "天眼三号量子石榴是什么",
+   "嫦娥十九号月球矿石压缩机是什么"
+  ]
+ },
+ "legacy_guard_after": {
+  "refused": 21,
+  "total": 23,
+  "fail": [
+   "天眼三号量子石榴是什么",
+   "嫦娥十九号月球矿石压缩机是什么"
+  ]
+ },
+ "regression": {
+  "summary": {
+   "ok": 40,
+   "total": 40,
+   "rate": 100.0
+  },
+  "timing": {
+   "avg_ms": 25.78,
+   "max_ms": 61.86
+  },
+  "baseline_pass_by_cat": {
+   "MATH-MASTER 公式": 22,
+   "MATH-MASTER 知识": 1,
+   "用户导入": 15,
+   "Z-Hive 资产": 10,
+   "拒答反馈": 1
+  },
+  "items": [
+   {
+    "q": "一元二次方程求根公式是什么",
+    "expect": "一元二次方程求根公式",
+    "refused": false,
+    "score": 1.0,
+    "title": "一元二次方程求根公式",
+    "intent": "definition",
+    "elapsed_ms": 51.63,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠56%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "一元二次方程求根公式",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "平方差公式是什么",
+    "expect": "平方差公式",
+    "refused": false,
+    "score": 1.0,
+    "title": "平方差公式",
+    "intent": "definition",
+    "elapsed_ms": 56.45,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "平方差公式",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "完全平方公式是什么",
+    "expect": "完全平方公式",
+    "refused": false,
+    "score": 1.0,
+    "title": "完全平方公式",
+    "intent": "definition",
+    "elapsed_ms": 53.96,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠40%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "完全平方公式",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "立方和公式是什么",
+    "expect": "立方和公式",
+    "refused": false,
+    "score": 1.0,
+    "title": "立方和公式",
+    "intent": "definition",
+    "elapsed_ms": 48.37,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "立方和公式",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "等差数列通项公式是什么",
+    "expect": "等差数列通项",
+    "refused": false,
+    "score": 1.0,
+    "title": "等差数列通项",
+    "intent": "definition",
+    "elapsed_ms": 52.57,
+    "n_facts": 0,
+    "matched_by": [
+     "标题包含",
+     "字符bigram双向覆盖71%",
+     "特征证据重叠29%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "等差数列通项",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "等比数列通项公式是什么",
+    "expect": "等比数列通项",
+    "refused": false,
+    "score": 1.0,
+    "title": "等比数列通项",
+    "intent": "definition",
+    "elapsed_ms": 49.17,
+    "n_facts": 0,
+    "matched_by": [
+     "标题包含",
+     "字符bigram双向覆盖71%",
+     "特征证据重叠29%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "等比数列通项",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "正弦二倍角公式是什么",
+    "expect": "正弦二倍角公式",
+    "refused": false,
+    "score": 1.0,
+    "title": "正弦二倍角公式",
+    "intent": "definition",
+    "elapsed_ms": 50.69,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠33%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "正弦二倍角公式",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "对数乘法法则是什么",
+    "expect": "对数乘法法则",
+    "refused": false,
+    "score": 1.0,
+    "title": "对数乘法法则",
+    "intent": "definition",
+    "elapsed_ms": 8.68,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "对数乘法法则",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "乘积求导法则是什么",
+    "expect": "乘积求导法则",
+    "refused": false,
+    "score": 1.0,
+    "title": "乘积求导法则",
+    "intent": "definition",
+    "elapsed_ms": 8.09,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠40%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "乘积求导法则",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "分部积分公式是什么",
+    "expect": "分部积分公式",
+    "refused": false,
+    "score": 1.0,
+    "title": "分部积分公式",
+    "intent": "definition",
+    "elapsed_ms": 61.86,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:分部机分",
+     "特征证据重叠100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "分部积分公式",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "拉格朗日中值定理公式是什么",
+    "expect": "拉格朗日中值定理公式",
+    "refused": false,
+    "score": 1.0,
+    "title": "拉格朗日中值定理公式",
+    "intent": "definition",
+    "elapsed_ms": 50.75,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:中值订理",
+     "特征证据重叠56%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "拉格朗日中值定理公式",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "一阶线性微分方程通解是什么",
+    "expect": "一阶线性微分方程通解",
+    "refused": false,
+    "score": 1.0,
+    "title": "一阶线性微分方程通解",
+    "intent": "definition",
+    "elapsed_ms": 17.7,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:微分方程",
+     "特征证据重叠44%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "一阶线性微分方程通解",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "最小二乘正规方程是什么",
+    "expect": "最小二乘正规方程",
+    "refused": false,
+    "score": 1.0,
+    "title": "最小二乘正规方程",
+    "intent": "definition",
+    "elapsed_ms": 11.92,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:最小二乘",
+     "特征证据重叠100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "最小二乘正规方程",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "贝叶斯公式是什么",
+    "expect": "贝叶斯公式",
+    "refused": false,
+    "score": 1.0,
+    "title": "贝叶斯公式",
+    "intent": "definition",
+    "elapsed_ms": 49.2,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:贝叶斯",
+     "特征证据重叠75%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "贝叶斯公式",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "全概率公式是什么",
+    "expect": "全概率公式",
+    "refused": false,
+    "score": 1.0,
+    "title": "全概率公式",
+    "intent": "definition",
+    "elapsed_ms": 45.55,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:全概律",
+     "特征证据重叠75%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "全概率公式",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "中国剩余定理公式是什么",
+    "expect": "中国剩余定理公式",
+    "refused": false,
+    "score": 1.0,
+    "title": "中国剩余定理公式",
+    "intent": "definition",
+    "elapsed_ms": 56.97,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "中国剩余定理公式",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "费马小定理是什么",
+    "expect": "费马小定理",
+    "refused": false,
+    "score": 1.0,
+    "title": "费马小定理",
+    "intent": "definition",
+    "elapsed_ms": 13.03,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:费马小订理",
+     "特征证据重叠100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "费马小定理",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "欧拉定理是什么",
+    "expect": "欧拉定理",
+    "refused": false,
+    "score": 1.0,
+    "title": "欧拉定理",
+    "intent": "definition",
+    "elapsed_ms": 19.91,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "欧拉定理",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "泰勒公式拉格朗日余项是什么",
+    "expect": "泰勒公式拉格朗日余项",
+    "refused": false,
+    "score": 1.0,
+    "title": "泰勒公式拉格朗日余项",
+    "intent": "definition",
+    "elapsed_ms": 49.93,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠33%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "泰勒公式拉格朗日余项",
+     "score": 1.0
+    },
+    "cat": "MATH-MASTER 公式",
+    "identical": true
+   },
+   {
+    "q": "星弦引擎是什么",
+    "expect": "星弦引擎",
+    "refused": false,
+    "score": 1.0,
+    "title": "星弦引擎",
+    "intent": "definition",
+    "elapsed_ms": 2.32,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "星弦引擎",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "雾铃草是什么",
+    "expect": "雾铃草",
+    "refused": false,
+    "score": 1.0,
+    "title": "雾铃草",
+    "intent": "definition",
+    "elapsed_ms": 1.33,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "雾铃草",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "逆熵钟摆定律是什么",
+    "expect": "逆熵钟摆定律",
+    "refused": false,
+    "score": 1.0,
+    "title": "逆熵钟摆定律",
+    "intent": "definition",
+    "elapsed_ms": 1.32,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "逆熵钟摆定律",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "_m41是什么",
+    "expect": "_m41",
+    "refused": false,
+    "score": 1.0,
+    "title": "_m41",
+    "intent": "definition",
+    "elapsed_ms": 3.79,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "_m41",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "HMAC是什么",
+    "expect": "HMAC",
+    "refused": false,
+    "score": 1.0,
+    "title": "HMAC",
+    "intent": "definition",
+    "elapsed_ms": 19.86,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "HMAC",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "FTS5是什么",
+    "expect": "FTS5",
+    "refused": false,
+    "score": 1.0,
+    "title": "FTS5",
+    "intent": "definition",
+    "elapsed_ms": 15.28,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "FTS5",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "bm25是什么",
+    "expect": "bm25",
+    "refused": false,
+    "score": 1.0,
+    "title": "bm25",
+    "intent": "definition",
+    "elapsed_ms": 12.4,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "bm25",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "trigram是什么",
+    "expect": "trigram",
+    "refused": false,
+    "score": 1.0,
+    "title": "trigram",
+    "intent": "definition",
+    "elapsed_ms": 44.28,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "trigram",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "NFKC是什么",
+    "expect": "NFKC",
+    "refused": false,
+    "score": 1.0,
+    "title": "NFKC",
+    "intent": "definition",
+    "elapsed_ms": 3.33,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "NFKC",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "本地服务无鉴权是什么",
+    "expect": "本地服务无鉴权",
+    "refused": false,
+    "score": 1.0,
+    "title": "本地服务无鉴权",
+    "intent": "definition",
+    "elapsed_ms": 4.86,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "本地服务无鉴权",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "方尺是什么",
+    "expect": "方尺",
+    "refused": false,
+    "score": 1.0,
+    "title": "方尺",
+    "intent": "definition",
+    "elapsed_ms": 0.86,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "方尺",
+     "score": 1.0
+    },
+    "cat": "用户导入",
+    "identical": true
+   },
+   {
+    "q": "曲率引擎是什么",
+    "expect": "曲率引擎",
+    "refused": false,
+    "score": 1.0,
+    "title": "曲率引擎",
+    "intent": "definition",
+    "elapsed_ms": 1.68,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:曲律引擎"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "曲率引擎",
+     "score": 1.0
+    },
+    "cat": "Z-Hive 资产",
+    "identical": true
+   },
+   {
+    "q": "反脆弱是什么意思",
+    "expect": "反脆弱",
+    "refused": false,
+    "score": 1.0,
+    "title": "反脆弱",
+    "intent": "definition",
+    "elapsed_ms": 0.66,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "关键词/别名命中:反脆弱"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "反脆弱",
+     "score": 1.0
+    },
+    "cat": "Z-Hive 资产",
+    "identical": true
+   },
+   {
+    "q": "洛伦兹混沌系统是什么",
+    "expect": "洛伦兹混沌系统",
+    "refused": false,
+    "score": 1.0,
+    "title": "洛伦兹混沌系统",
+    "intent": "definition",
+    "elapsed_ms": 3.39,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "洛伦兹混沌系统",
+     "score": 1.0
+    },
+    "cat": "Z-Hive 资产",
+    "identical": true
+   },
+   {
+    "q": "传染病 SIR 动力学是什么",
+    "expect": "传染病 SIR 动力学",
+    "refused": false,
+    "score": 1.0,
+    "title": "传染病 SIR 动力学",
+    "intent": "definition",
+    "elapsed_ms": 18.9,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "传染病 SIR 动力学",
+     "score": 1.0
+    },
+    "cat": "Z-Hive 资产",
+    "identical": true
+   },
+   {
+    "q": "serendipity是什么意思",
+    "expect": "serendipity",
+    "refused": false,
+    "score": 1.0,
+    "title": "serendipity",
+    "intent": "definition",
+    "elapsed_ms": 54.24,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "别名精确匹配",
+     "关键词/别名命中:serendipity"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "serendipity",
+     "score": 1.0
+    },
+    "cat": "Z-Hive 资产",
+    "identical": true
+   },
+   {
+    "q": "Z-Hive能力原语表是什么",
+    "expect": "Z-Hive能力原语表",
+    "refused": false,
+    "score": 1.0,
+    "title": "Z-Hive能力原语表",
+    "intent": "definition",
+    "elapsed_ms": 31.86,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠78%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "Z-Hive能力原语表",
+     "score": 1.0
+    },
+    "cat": "Z-Hive 资产",
+    "identical": true
+   },
+   {
+    "q": "Z-Hive进化状态是什么",
+    "expect": "Z-Hive进化状态",
+    "refused": false,
+    "score": 1.0,
+    "title": "Z-Hive进化状态",
+    "intent": "definition",
+    "elapsed_ms": 51.17,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "Z-Hive进化状态",
+     "score": 1.0
+    },
+    "cat": "Z-Hive 资产",
+    "identical": true
+   },
+   {
+    "q": "月亮是什么",
+    "expect": "月亮",
+    "refused": false,
+    "score": 1.0,
+    "title": "月亮",
+    "intent": "definition",
+    "elapsed_ms": 0.74,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "月亮",
+     "score": 1.0
+    },
+    "cat": "Z-Hive 资产",
+    "identical": true
+   },
+   {
+    "q": "太阳是什么",
+    "expect": "太阳",
+    "refused": false,
+    "score": 1.0,
+    "title": "太阳",
+    "intent": "definition",
+    "elapsed_ms": 1.75,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "太阳",
+     "score": 1.0
+    },
+    "cat": "Z-Hive 资产",
+    "identical": true
+   },
+   {
+    "q": "量子石榴石谐振腔是什么",
+    "expect": "量子石榴石谐振腔",
+    "refused": false,
+    "score": 1.0,
+    "title": "量子石榴石谐振腔",
+    "intent": "definition",
+    "elapsed_ms": 0.92,
+    "n_facts": 0,
+    "matched_by": [
+     "标题精确匹配",
+     "字符bigram双向覆盖100%",
+     "特征证据重叠57%"
+    ],
+    "hit": true,
+    "baseline": {
+     "refused": false,
+     "title": "量子石榴石谐振腔",
+     "score": 1.0
+    },
+    "cat": "拒答反馈",
+    "identical": true
+   }
+  ]
+ }
+}

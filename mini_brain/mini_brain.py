@@ -82,6 +82,8 @@ SOURCE_RULES = [
 NUMERIC_RE = re.compile(r"(?<!\d)\d+(?!\d)")
 YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 ORD_RE = re.compile(r"([一二三四五六七八九十零两])号")
+ORD_SUFFIX_RE = re.compile(r"[一二三四五六七八九十零两]号$")
+RESIDUE_RE = re.compile(r"^(?:\d+|[一二三四五六七八九十零两]+)(?:号|年|版|代|型)?$")
 FACT_CUE = re.compile(
     r"(多少|几|什么材料|什么合金|什么型号|分子式|化学式|什么时候|哪一年|哪天|采用什么"
     r"|用的是什么|深度|高度|速度|精度|航程|重量|功率|寿命|为什么|如何|怎么"
@@ -168,12 +170,40 @@ def _version_conflict(qn, row):
 
 
 def _residue_conflict(qn, t):
-    """标题被包含在长问句中时，剩余部分带数字视为伪概念后缀而非合法疑问。"""
+    """标题被包含时，若标题后紧跟数字/中文序号后缀（「X-9981 太空微波炉」「X2030」「X二号」），
+    视为伪概念编号而非合法疑问；问句其它位置出现数字（「2025年诺贝尔奖」「误报率1%时」）不算，
+    避免误伤正常事实问句。"""
     if not t or t not in qn or qn == t:
         return False
     idx = qn.find(t)
-    residue = (qn[:idx] + qn[idx + len(t):]).strip()
-    return bool(NUMERIC_RE.search(residue))
+    before, after = qn[:idx], qn[idx + len(t):]
+    residue = (before + after).strip()
+    if RESIDUE_RE.match(after) or RESIDUE_RE.match(residue):
+        return True
+    return bool(re.match(r"(?:\d+|[一二三四五六七八九十零两]+号)", after))
+
+
+def _ordinal_suffix_conflict(qn, row):
+    """问句以中文序号结尾而标题无序号（「月亮二号」「TLS二号」）：指代另一代际实体。"""
+    if not qn or not ORD_SUFFIX_RE.search(qn):
+        return False
+    return not ORD_RE.findall(plain_norm(row["title"]))
+
+
+def _row_hay(row):
+    return plain_norm(" ".join(str(_field(row, k) or "") for k in
+                     ("title", "keywords", "aliases", "definition", "features", "version")))
+
+
+def _suffix_number_conflict(qn, row, t):
+    """问句以编号结尾而该编号不在词条任何字段里（「X2030」「X二号」）：在指代另一个具体编号的实体。"""
+    m = re.search(r"(?:\d+|[一二三四五六七八九十零两]号)$", qn)
+    if not m:
+        return False
+    tok = m.group(0)
+    if tok.endswith("号") and not ORD_RE.findall(t):
+        return True
+    return tok not in _row_hay(row)
 
 
 def _core_mismatch(qn, t):
@@ -425,6 +455,9 @@ def score_term(q, row, bm25_bonus=0.0):
     num_conflict = _numeric_conflict(qn, row)
     ver_conflict = _version_conflict(qn, row)
     ord_conflict = _ordinal_conflict(qn, row)
+    residue_conf = _residue_conflict(qn, t)
+    ord_suffix = _ordinal_suffix_conflict(qn, row)
+    hard_conflict = residue_conf or ord_suffix or _suffix_number_conflict(qn, row, t)
     core_gap = False
     s = 0.0
     reasons = []
@@ -432,9 +465,9 @@ def score_term(q, row, bm25_bonus=0.0):
         s += 0.62
         reasons.append("标题精确匹配")
     elif qn and t and (qn in t or t in qn):
-        if t in qn and _residue_conflict(qn, t):
+        if t in qn and residue_conf:
             s += 0.06
-            reasons.append("标题包含但后缀数字冲突")
+            reasons.append("标题包含但后缀数字/序号冲突")
         else:
             ratio = min(len(qn), len(t)) / max(len(qn), len(t))
             s += 0.20 + 0.35 * ratio
@@ -500,6 +533,10 @@ def score_term(q, row, bm25_bonus=0.0):
     if ATOMIC_SUFFIX in row["title"]:
         s -= 0.08  # 原子事实条目不抢占定义型主概念
     s += _source_bonus(row) + bm25_bonus
+    if hard_conflict:
+        # 标题被加编号后缀、或问句以「X号」指另一代实体：无论其它项如何叠加都不得过阈值
+        s = min(s, 0.30)
+        reasons.append("编号后缀冲突：按未知实体拒答")
     return min(1.0, max(0.0, s)), reasons
 
 
@@ -891,6 +928,9 @@ SELFTEST_CASES = [
     ("雾铃草二号火星基地 2027 是什么", False),   # 真实专名 + 伪造编号
     ("蓝釉菌丝纳米量子陀螺 404 是什么", False),  # 标题包含 + 数字冲突
     ("勾股定里 9527 是什么", False),           # 错字 + 数字冲突
+    ("水二号是什么", False),                  # 标题 + 中文序号后缀（无此代际）
+    ("水的化学式2030是什么", False),           # 标题包含 + 伪造年份后缀
+    ("星弦引擎2030是什么", False),             # 标题前缀 + 伪造年份
 ]
 
 

@@ -1,0 +1,3 @@
+bc15856e48ba4b1b1dc14a739c60aeaa *data/mini_brain.sqlite3
+bc15856e48ba4b1b1dc14a739c60aeaa *_eval/backup_main_before_webfeed2.sqlite3
+6d27ce7e81a0c15663180c22d1afc4a1 *data/zh_lexicon.sqlite3

@@ -1,0 +1,875 @@
+{
+ "stage": "main",
+ "db": "C:\\Users\\admin\\WorkBuddy\\2026-12-30-20-25-56\\mini_brain\\data\\mini_brain.sqlite3",
+ "before": {
+  "terms": 320,
+  "feedback": 2,
+  "fts_data_bytes": 336316,
+  "db_bytes": 1298432,
+  "md5": "bc15856e48ba4b1b1dc14a739c60aeaa"
+ },
+ "after_feed": {
+  "terms": 355,
+  "feedback": 2,
+  "fts_data_bytes": 404077,
+  "db_bytes": 1298432,
+  "md5": "c1028989d7b87d0ccaa567384dd0540a"
+ },
+ "after_refeed": {
+  "terms": 355,
+  "feedback": 2,
+  "fts_data_bytes": 404077,
+  "db_bytes": 1298432,
+  "md5": "c1028989d7b87d0ccaa567384dd0540a"
+ },
+ "feed_added": 35,
+ "feed_updated": 0,
+ "feed_ms_sum": 542.7,
+ "feed_ms_max": 94.83,
+ "feed_log": [
+  {
+   "title": "丹霞地貌",
+   "added": 1,
+   "updated": 0,
+   "total": 321,
+   "warnings": [],
+   "ms": 13.28
+  },
+  {
+   "title": "喀斯特地貌",
+   "added": 1,
+   "updated": 0,
+   "total": 322,
+   "warnings": [],
+   "ms": 10.73
+  },
+  {
+   "title": "三江源国家公园",
+   "added": 1,
+   "updated": 0,
+   "total": 323,
+   "warnings": [],
+   "ms": 9.65
+  },
+  {
+   "title": "塔克拉玛干沙漠",
+   "added": 1,
+   "updated": 0,
+   "total": 324,
+   "warnings": [],
+   "ms": 9.08
+  },
+  {
+   "title": "雅鲁藏布大峡谷",
+   "added": 1,
+   "updated": 0,
+   "total": 325,
+   "warnings": [],
+   "ms": 14.48
+  },
+  {
+   "title": "长白山天池",
+   "added": 1,
+   "updated": 0,
+   "total": 326,
+   "warnings": [],
+   "ms": 15.58
+  },
+  {
+   "title": "澄江化石地",
+   "added": 1,
+   "updated": 0,
+   "total": 327,
+   "warnings": [],
+   "ms": 17.28
+  },
+  {
+   "title": "mRNA疫苗",
+   "added": 1,
+   "updated": 0,
+   "total": 328,
+   "warnings": [],
+   "ms": 14.04
+  },
+  {
+   "title": "镰状细胞贫血",
+   "added": 1,
+   "updated": 0,
+   "total": 329,
+   "warnings": [],
+   "ms": 8.66
+  },
+  {
+   "title": "端粒",
+   "added": 1,
+   "updated": 0,
+   "total": 330,
+   "warnings": [],
+   "ms": 9.85
+  },
+  {
+   "title": "幽门螺杆菌",
+   "added": 1,
+   "updated": 0,
+   "total": 331,
+   "warnings": [],
+   "ms": 16.57
+  },
+  {
+   "title": "水熊虫",
+   "added": 1,
+   "updated": 0,
+   "total": 332,
+   "warnings": [
+    "词条「水熊虫」含短别名 水熊，易与同名实体混淆，建议仅用于精确指代"
+   ],
+   "ms": 10.72
+  },
+  {
+   "title": "朊病毒",
+   "added": 1,
+   "updated": 0,
+   "total": 333,
+   "warnings": [],
+   "ms": 11.97
+  },
+  {
+   "title": "胰岛素",
+   "added": 1,
+   "updated": 0,
+   "total": 334,
+   "warnings": [],
+   "ms": 11.37
+  },
+  {
+   "title": "石墨烯",
+   "added": 1,
+   "updated": 0,
+   "total": 335,
+   "warnings": [],
+   "ms": 22.45
+  },
+  {
+   "title": "迈斯纳效应",
+   "added": 1,
+   "updated": 0,
+   "total": 336,
+   "warnings": [],
+   "ms": 17.44
+  },
+  {
+   "title": "形状记忆合金",
+   "added": 1,
+   "updated": 0,
+   "total": 337,
+   "warnings": [],
+   "ms": 14.4
+  },
+  {
+   "title": "霍尔效应",
+   "added": 1,
+   "updated": 0,
+   "total": 338,
+   "warnings": [],
+   "ms": 94.83
+  },
+  {
+   "title": "金属有机框架",
+   "added": 1,
+   "updated": 0,
+   "total": 339,
+   "warnings": [],
+   "ms": 14.02
+  },
+  {
+   "title": "钙钛矿太阳能电池",
+   "added": 1,
+   "updated": 0,
+   "total": 340,
+   "warnings": [],
+   "ms": 12.1
+  },
+  {
+   "title": "气凝胶",
+   "added": 1,
+   "updated": 0,
+   "total": 341,
+   "warnings": [],
+   "ms": 13.68
+  },
+  {
+   "title": "RISC-V",
+   "added": 1,
+   "updated": 0,
+   "total": 342,
+   "warnings": [],
+   "ms": 11.78
+  },
+  {
+   "title": "布隆过滤器",
+   "added": 1,
+   "updated": 0,
+   "total": 343,
+   "warnings": [],
+   "ms": 16.64
+  },
+  {
+   "title": "维特比算法",
+   "added": 1,
+   "updated": 0,
+   "total": 344,
+   "warnings": [],
+   "ms": 13.2
+  },
+  {
+   "title": "RAID磁盘阵列",
+   "added": 1,
+   "updated": 0,
+   "total": 345,
+   "warnings": [],
+   "ms": 10.94
+  },
+  {
+   "title": "TLS传输层安全协议",
+   "added": 1,
+   "updated": 0,
+   "total": 346,
+   "warnings": [],
+   "ms": 9.99
+  },
+  {
+   "title": "神威·太湖之光",
+   "added": 1,
+   "updated": 0,
+   "total": 347,
+   "warnings": [],
+   "ms": 11.65
+  },
+  {
+   "title": "拜占庭将军问题",
+   "added": 1,
+   "updated": 0,
+   "total": 348,
+   "warnings": [],
+   "ms": 11.66
+  },
+  {
+   "title": "三星堆遗址",
+   "added": 1,
+   "updated": 0,
+   "total": 349,
+   "warnings": [],
+   "ms": 16.73
+  },
+  {
+   "title": "良渚古城遗址",
+   "added": 1,
+   "updated": 0,
+   "total": 350,
+   "warnings": [],
+   "ms": 16.51
+  },
+  {
+   "title": "秦始皇陵兵马俑",
+   "added": 1,
+   "updated": 0,
+   "total": 351,
+   "warnings": [
+    "词条「秦始皇陵兵马俑」含短别名 秦俑，易与同名实体混淆，建议仅用于精确指代"
+   ],
+   "ms": 12.52
+  },
+  {
+   "title": "敦煌莫高窟",
+   "added": 1,
+   "updated": 0,
+   "total": 352,
+   "warnings": [],
+   "ms": 10.06
+  },
+  {
+   "title": "殷墟",
+   "added": 1,
+   "updated": 0,
+   "total": 353,
+   "warnings": [],
+   "ms": 12.89
+  },
+  {
+   "title": "曾侯乙编钟",
+   "added": 1,
+   "updated": 0,
+   "total": 354,
+   "warnings": [],
+   "ms": 11.61
+  },
+  {
+   "title": "海昏侯墓",
+   "added": 1,
+   "updated": 0,
+   "total": 355,
+   "warnings": [],
+   "ms": 14.34
+  }
+ ],
+ "regression": {
+  "ok": 40,
+  "total": 40,
+  "items": [
+   {
+    "q": "一元二次方程求根公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "一元二次方程求根公式"
+    ],
+    "after": [
+     1.0,
+     "一元二次方程求根公式"
+    ],
+    "identical": true
+   },
+   {
+    "q": "平方差公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "平方差公式"
+    ],
+    "after": [
+     1.0,
+     "平方差公式"
+    ],
+    "identical": true
+   },
+   {
+    "q": "完全平方公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "完全平方公式"
+    ],
+    "after": [
+     1.0,
+     "完全平方公式"
+    ],
+    "identical": true
+   },
+   {
+    "q": "立方和公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "立方和公式"
+    ],
+    "after": [
+     1.0,
+     "立方和公式"
+    ],
+    "identical": true
+   },
+   {
+    "q": "等差数列通项公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "等差数列通项"
+    ],
+    "after": [
+     1.0,
+     "等差数列通项"
+    ],
+    "identical": true
+   },
+   {
+    "q": "等比数列通项公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "等比数列通项"
+    ],
+    "after": [
+     1.0,
+     "等比数列通项"
+    ],
+    "identical": true
+   },
+   {
+    "q": "正弦二倍角公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "正弦二倍角公式"
+    ],
+    "after": [
+     1.0,
+     "正弦二倍角公式"
+    ],
+    "identical": true
+   },
+   {
+    "q": "对数乘法法则是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "对数乘法法则"
+    ],
+    "after": [
+     1.0,
+     "对数乘法法则"
+    ],
+    "identical": true
+   },
+   {
+    "q": "乘积求导法则是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "乘积求导法则"
+    ],
+    "after": [
+     1.0,
+     "乘积求导法则"
+    ],
+    "identical": true
+   },
+   {
+    "q": "分部积分公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "分部积分公式"
+    ],
+    "after": [
+     1.0,
+     "分部积分公式"
+    ],
+    "identical": true
+   },
+   {
+    "q": "拉格朗日中值定理公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "拉格朗日中值定理公式"
+    ],
+    "after": [
+     1.0,
+     "拉格朗日中值定理公式"
+    ],
+    "identical": true
+   },
+   {
+    "q": "一阶线性微分方程通解是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "一阶线性微分方程通解"
+    ],
+    "after": [
+     1.0,
+     "一阶线性微分方程通解"
+    ],
+    "identical": true
+   },
+   {
+    "q": "最小二乘正规方程是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "最小二乘正规方程"
+    ],
+    "after": [
+     1.0,
+     "最小二乘正规方程"
+    ],
+    "identical": true
+   },
+   {
+    "q": "贝叶斯公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "贝叶斯公式"
+    ],
+    "after": [
+     1.0,
+     "贝叶斯公式"
+    ],
+    "identical": true
+   },
+   {
+    "q": "全概率公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "全概率公式"
+    ],
+    "after": [
+     1.0,
+     "全概率公式"
+    ],
+    "identical": true
+   },
+   {
+    "q": "中国剩余定理公式是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "中国剩余定理公式"
+    ],
+    "after": [
+     1.0,
+     "中国剩余定理公式"
+    ],
+    "identical": true
+   },
+   {
+    "q": "费马小定理是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "费马小定理"
+    ],
+    "after": [
+     1.0,
+     "费马小定理"
+    ],
+    "identical": true
+   },
+   {
+    "q": "欧拉定理是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "欧拉定理"
+    ],
+    "after": [
+     1.0,
+     "欧拉定理"
+    ],
+    "identical": true
+   },
+   {
+    "q": "泰勒公式拉格朗日余项是什么",
+    "cat": "MATH-MASTER 公式",
+    "baseline": [
+     1.0,
+     "泰勒公式拉格朗日余项"
+    ],
+    "after": [
+     1.0,
+     "泰勒公式拉格朗日余项"
+    ],
+    "identical": true
+   },
+   {
+    "q": "星弦引擎是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "星弦引擎"
+    ],
+    "after": [
+     1.0,
+     "星弦引擎"
+    ],
+    "identical": true
+   },
+   {
+    "q": "雾铃草是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "雾铃草"
+    ],
+    "after": [
+     1.0,
+     "雾铃草"
+    ],
+    "identical": true
+   },
+   {
+    "q": "逆熵钟摆定律是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "逆熵钟摆定律"
+    ],
+    "after": [
+     1.0,
+     "逆熵钟摆定律"
+    ],
+    "identical": true
+   },
+   {
+    "q": "_m41是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "_m41"
+    ],
+    "after": [
+     1.0,
+     "_m41"
+    ],
+    "identical": true
+   },
+   {
+    "q": "HMAC是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "HMAC"
+    ],
+    "after": [
+     1.0,
+     "HMAC"
+    ],
+    "identical": true
+   },
+   {
+    "q": "FTS5是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "FTS5"
+    ],
+    "after": [
+     1.0,
+     "FTS5"
+    ],
+    "identical": true
+   },
+   {
+    "q": "bm25是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "bm25"
+    ],
+    "after": [
+     1.0,
+     "bm25"
+    ],
+    "identical": true
+   },
+   {
+    "q": "trigram是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "trigram"
+    ],
+    "after": [
+     1.0,
+     "trigram"
+    ],
+    "identical": true
+   },
+   {
+    "q": "NFKC是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "NFKC"
+    ],
+    "after": [
+     1.0,
+     "NFKC"
+    ],
+    "identical": true
+   },
+   {
+    "q": "本地服务无鉴权是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "本地服务无鉴权"
+    ],
+    "after": [
+     1.0,
+     "本地服务无鉴权"
+    ],
+    "identical": true
+   },
+   {
+    "q": "方尺是什么",
+    "cat": "用户导入",
+    "baseline": [
+     1.0,
+     "方尺"
+    ],
+    "after": [
+     1.0,
+     "方尺"
+    ],
+    "identical": true
+   },
+   {
+    "q": "曲率引擎是什么",
+    "cat": "Z-Hive 资产",
+    "baseline": [
+     1.0,
+     "曲率引擎"
+    ],
+    "after": [
+     1.0,
+     "曲率引擎"
+    ],
+    "identical": true
+   },
+   {
+    "q": "反脆弱是什么意思",
+    "cat": "Z-Hive 资产",
+    "baseline": [
+     1.0,
+     "反脆弱"
+    ],
+    "after": [
+     1.0,
+     "反脆弱"
+    ],
+    "identical": true
+   },
+   {
+    "q": "洛伦兹混沌系统是什么",
+    "cat": "Z-Hive 资产",
+    "baseline": [
+     1.0,
+     "洛伦兹混沌系统"
+    ],
+    "after": [
+     1.0,
+     "洛伦兹混沌系统"
+    ],
+    "identical": true
+   },
+   {
+    "q": "传染病 SIR 动力学是什么",
+    "cat": "Z-Hive 资产",
+    "baseline": [
+     1.0,
+     "传染病 SIR 动力学"
+    ],
+    "after": [
+     1.0,
+     "传染病 SIR 动力学"
+    ],
+    "identical": true
+   },
+   {
+    "q": "serendipity是什么意思",
+    "cat": "Z-Hive 资产",
+    "baseline": [
+     1.0,
+     "serendipity"
+    ],
+    "after": [
+     1.0,
+     "serendipity"
+    ],
+    "identical": true
+   },
+   {
+    "q": "Z-Hive能力原语表是什么",
+    "cat": "Z-Hive 资产",
+    "baseline": [
+     1.0,
+     "Z-Hive能力原语表"
+    ],
+    "after": [
+     1.0,
+     "Z-Hive能力原语表"
+    ],
+    "identical": true
+   },
+   {
+    "q": "Z-Hive进化状态是什么",
+    "cat": "Z-Hive 资产",
+    "baseline": [
+     1.0,
+     "Z-Hive进化状态"
+    ],
+    "after": [
+     1.0,
+     "Z-Hive进化状态"
+    ],
+    "identical": true
+   },
+   {
+    "q": "月亮是什么",
+    "cat": "Z-Hive 资产",
+    "baseline": [
+     1.0,
+     "月亮"
+    ],
+    "after": [
+     1.0,
+     "月亮"
+    ],
+    "identical": true
+   },
+   {
+    "q": "太阳是什么",
+    "cat": "Z-Hive 资产",
+    "baseline": [
+     1.0,
+     "太阳"
+    ],
+    "after": [
+     1.0,
+     "太阳"
+    ],
+    "identical": true
+   },
+   {
+    "q": "量子石榴石谐振腔是什么",
+    "cat": "拒答反馈",
+    "baseline": [
+     1.0,
+     "量子石榴石谐振腔"
+    ],
+    "after": [
+     1.0,
+     "量子石榴石谐振腔"
+    ],
+    "identical": true
+   }
+  ]
+ },
+ "refeed_added": 0,
+ "refeed_updated": 0,
+ "idempotent": true,
+ "http": {
+  "api": "http://127.0.0.1:5392",
+  "status": {
+   "ok": true,
+   "terms": 355,
+   "feedback": 2,
+   "threshold": 0.42,
+   "bind": "127.0.0.1"
+  },
+  "ask": [
+   {
+    "q": "丹霞地貌是什么",
+    "refused": false,
+    "score": 1.0,
+    "title": "丹霞地貌"
+   },
+   {
+    "q": "端粒是什么",
+    "refused": false,
+    "score": 1.0,
+    "title": "端粒"
+   },
+   {
+    "q": "三星堆遗址是什么",
+    "refused": false,
+    "score": 1.0,
+    "title": "三星堆遗址"
+   }
+  ],
+  "status_terms_match": true
+ }
+}
