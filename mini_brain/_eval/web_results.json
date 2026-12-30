@@ -455,7 +455,7 @@
  },
  "after_stats": {
   "terms": 372,
-  "db_bytes": 1380352,
+  "db_bytes": 1376256,
   "fts_data_bytes": 426654,
   "fts_idx_term_bytes": 473,
   "fts_content_rows": 372,
@@ -616,7 +616,7 @@
  },
  "idem_stats": {
   "terms": 372,
-  "db_bytes": 1380352,
+  "db_bytes": 1376256,
   "fts_data_bytes": 426654,
   "fts_idx_term_bytes": 473,
   "fts_content_rows": 372,
@@ -778,98 +778,98 @@
  "feed": {
   "parsed": 12,
   "added": 12,
-  "elapsed_ms": 12000.88,
+  "elapsed_ms": 12192.18,
   "details": [
    {
     "title": "祝融号火星车",
     "source": "联网搜索:www.spacechina.com",
     "added": 1,
     "total": 361,
-    "elapsed_ms": 960.75
+    "elapsed_ms": 925.89
    },
    {
     "title": "奋斗者号",
     "source": "联网搜索:www.xinhuanet.com",
     "added": 1,
     "total": 362,
-    "elapsed_ms": 939.91
+    "elapsed_ms": 1000.03
    },
    {
     "title": "九章四号",
     "source": "联网搜索:www.cas.cn",
     "added": 1,
     "total": 363,
-    "elapsed_ms": 975.43
+    "elapsed_ms": 974.74
    },
    {
     "title": "中国天眼FAST",
     "source": "联网搜索:nao.cas.cn",
     "added": 1,
     "total": 364,
-    "elapsed_ms": 1019.57
+    "elapsed_ms": 969.36
    },
    {
     "title": "墨子号量子科学实验卫星",
     "source": "联网搜索:www.cnsa.gov.cn",
     "added": 1,
     "total": 365,
-    "elapsed_ms": 946.53
+    "elapsed_ms": 1019.07
    },
    {
     "title": "嫦娥五号",
     "source": "联网搜索:www.cnsa.gov.cn",
     "added": 1,
     "total": 366,
-    "elapsed_ms": 972.7
+    "elapsed_ms": 981.62
    },
    {
     "title": "北斗三号全球卫星导航系统",
     "source": "联网搜索:www.beidou.gov.cn",
     "added": 1,
     "total": 367,
-    "elapsed_ms": 962.27
+    "elapsed_ms": 1007.48
    },
    {
     "title": "C919大型客机",
     "source": "联网搜索:www.comac.cc",
     "added": 1,
     "total": 368,
-    "elapsed_ms": 1011.97
+    "elapsed_ms": 995.07
    },
    {
     "title": "华龙一号",
     "source": "联网搜索:www.cnnc.com.cn",
     "added": 1,
     "total": 369,
-    "elapsed_ms": 983.76
+    "elapsed_ms": 1048.49
    },
    {
     "title": "青蒿素",
     "source": "联网搜索:www.kepuchina.cn",
     "added": 1,
     "total": 370,
-    "elapsed_ms": 1083.62
+    "elapsed_ms": 1121.12
    },
    {
     "title": "蛟龙号载人潜水器",
     "source": "联网搜索:www.xinhuanet.com",
     "added": 1,
     "total": 371,
-    "elapsed_ms": 1065.01
+    "elapsed_ms": 1080.04
    },
    {
     "title": "悟空号暗物质粒子探测卫星",
     "source": "联网搜索:www.nssdc.ac.cn",
     "added": 1,
     "total": 372,
-    "elapsed_ms": 1078.99
+    "elapsed_ms": 1068.95
    }
   ]
  },
  "idempotency": {
   "added": 0,
   "total": 372,
-  "elapsed_ms": 4.53
+  "elapsed_ms": 2.58
  },
  "before": [
   {
@@ -877,70 +877,70 @@
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 167.74
+   "elapsed_ms": 173.03
   },
   {
    "q": "介绍一下祝融号火星车",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 84.22
+   "elapsed_ms": 124.15
   },
   {
    "q": "祝融号火星车的定义",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 89.9
+   "elapsed_ms": 96.89
   },
   {
    "q": "奋斗者号是什么",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 92.23
+   "elapsed_ms": 91.11
   },
   {
    "q": "介绍一下奋斗者号",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 84.5
+   "elapsed_ms": 107.56
   },
   {
    "q": "奋斗者号的定义",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 88.26
+   "elapsed_ms": 101.3
   },
   {
    "q": "九章四号是什么",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 90.1
+   "elapsed_ms": 89.19
   },
   {
    "q": "介绍一下九章四号",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 91.03
+   "elapsed_ms": 105.42
   },
   {
    "q": "九章四号的定义",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 96.35
+   "elapsed_ms": 94.15
   },
   {
    "q": "中国天眼FAST是什么",
    "ok": true,
    "refused": false,
    "score": 0.469,
-   "elapsed_ms": 26.92,
+   "elapsed_ms": 48.0,
    "title": "推理规则：factor",
    "matched_by": [
     "特征证据重叠43%"
@@ -968,7 +968,7 @@
    "ok": true,
    "refused": false,
    "score": 0.469,
-   "elapsed_ms": 24.16,
+   "elapsed_ms": 39.54,
    "title": "推理规则：factor",
    "matched_by": [
     "特征证据重叠43%"
@@ -996,7 +996,7 @@
    "ok": true,
    "refused": false,
    "score": 0.469,
-   "elapsed_ms": 28.58,
+   "elapsed_ms": 26.9,
    "title": "推理规则：factor",
    "matched_by": [
     "特征证据重叠43%"
@@ -1024,175 +1024,175 @@
    "ok": false,
    "refused": true,
    "score": 0.375,
-   "elapsed_ms": 7.96
+   "elapsed_ms": 8.58
   },
   {
    "q": "介绍一下墨子号量子科学实验卫星",
    "ok": false,
    "refused": true,
    "score": 0.375,
-   "elapsed_ms": 5.48
+   "elapsed_ms": 4.62
   },
   {
    "q": "墨子号量子科学实验卫星的定义",
    "ok": false,
    "refused": true,
    "score": 0.375,
-   "elapsed_ms": 9.4
+   "elapsed_ms": 10.38
   },
   {
    "q": "嫦娥五号是什么",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 89.15
+   "elapsed_ms": 94.49
   },
   {
    "q": "介绍一下嫦娥五号",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 89.84
+   "elapsed_ms": 88.57
   },
   {
    "q": "嫦娥五号的定义",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 98.31
+   "elapsed_ms": 93.87
   },
   {
    "q": "北斗三号全球卫星导航系统是什么",
    "ok": false,
    "refused": true,
    "score": 0.208,
-   "elapsed_ms": 5.53
+   "elapsed_ms": 10.3
   },
   {
    "q": "介绍一下北斗三号全球卫星导航系统",
    "ok": false,
    "refused": true,
    "score": 0.208,
-   "elapsed_ms": 6.22
+   "elapsed_ms": 10.52
   },
   {
    "q": "北斗三号全球卫星导航系统的定义",
    "ok": false,
    "refused": true,
    "score": 0.208,
-   "elapsed_ms": 3.72
+   "elapsed_ms": 7.47
   },
   {
    "q": "C919大型客机是什么",
    "ok": false,
    "refused": true,
-   "score": 0.11,
-   "elapsed_ms": 18.17
+   "score": 0.107,
+   "elapsed_ms": 16.47
   },
   {
    "q": "介绍一下C919大型客机",
    "ok": false,
    "refused": true,
-   "score": 0.11,
-   "elapsed_ms": 16.02
+   "score": 0.107,
+   "elapsed_ms": 19.05
   },
   {
    "q": "C919大型客机的定义",
    "ok": false,
    "refused": true,
-   "score": 0.11,
-   "elapsed_ms": 17.68
+   "score": 0.107,
+   "elapsed_ms": 20.72
   },
   {
    "q": "华龙一号是什么",
    "ok": false,
    "refused": true,
    "score": 0.17,
-   "elapsed_ms": 1.14
+   "elapsed_ms": 1.89
   },
   {
    "q": "介绍一下华龙一号",
    "ok": false,
    "refused": true,
    "score": 0.17,
-   "elapsed_ms": 1.66
+   "elapsed_ms": 1.21
   },
   {
    "q": "华龙一号的定义",
    "ok": false,
    "refused": true,
    "score": 0.17,
-   "elapsed_ms": 2.5
+   "elapsed_ms": 1.01
   },
   {
    "q": "青蒿素是什么",
    "ok": false,
    "refused": true,
    "score": 0.08,
-   "elapsed_ms": 85.15
+   "elapsed_ms": 90.99
   },
   {
    "q": "介绍一下青蒿素",
    "ok": false,
    "refused": true,
    "score": 0.08,
-   "elapsed_ms": 87.82
+   "elapsed_ms": 87.95
   },
   {
    "q": "青蒿素的定义",
    "ok": false,
    "refused": true,
    "score": 0.08,
-   "elapsed_ms": 97.32
+   "elapsed_ms": 94.65
   },
   {
    "q": "蛟龙号载人潜水器是什么",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 89.69
+   "elapsed_ms": 95.34
   },
   {
    "q": "介绍一下蛟龙号载人潜水器",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 88.89
+   "elapsed_ms": 90.42
   },
   {
    "q": "蛟龙号载人潜水器的定义",
    "ok": false,
    "refused": true,
    "score": 0.06,
-   "elapsed_ms": 93.75
+   "elapsed_ms": 106.34
   },
   {
    "q": "悟空号暗物质粒子探测卫星是什么",
    "ok": false,
    "refused": true,
    "score": 0.17,
-   "elapsed_ms": 0.98
+   "elapsed_ms": 1.1
   },
   {
    "q": "介绍一下悟空号暗物质粒子探测卫星",
    "ok": false,
    "refused": true,
    "score": 0.17,
-   "elapsed_ms": 1.29
+   "elapsed_ms": 0.89
   },
   {
    "q": "悟空号暗物质粒子探测卫星的定义",
    "ok": false,
    "refused": true,
    "score": 0.17,
-   "elapsed_ms": 2.68
+   "elapsed_ms": 0.82
   },
   {
    "q": "FAST是什么",
    "ok": true,
    "refused": false,
    "score": 0.958,
-   "elapsed_ms": 23.84,
+   "elapsed_ms": 19.25,
    "title": "推理规则：factor",
    "matched_by": [
     "特征证据重叠100%"
@@ -1220,7 +1220,7 @@
    "ok": true,
    "refused": false,
    "score": 0.513,
-   "elapsed_ms": 22.22,
+   "elapsed_ms": 22.63,
    "title": "推理规则：factor",
    "matched_by": [
     "特征证据重叠50%"
@@ -1248,21 +1248,21 @@
    "ok": false,
    "refused": true,
    "score": 0.21,
-   "elapsed_ms": 18.74
+   "elapsed_ms": 20.55
   },
   {
    "q": "请告诉我被称为中国天眼的射电望远镜的定义",
    "ok": false,
    "refused": true,
    "score": 0.231,
-   "elapsed_ms": 6.62
+   "elapsed_ms": 5.27
   },
   {
    "q": "DAMPE是什么",
    "ok": true,
    "refused": false,
    "score": 0.739,
-   "elapsed_ms": 33.32,
+   "elapsed_ms": 33.5,
    "title": "Z-Hive能力原语表",
    "matched_by": [
     "特征证据重叠75%"
@@ -1290,7 +1290,7 @@
    "ok": true,
    "refused": false,
    "score": 0.449,
-   "elapsed_ms": 34.58,
+   "elapsed_ms": 35.34,
    "title": "Z-Hive能力原语表",
    "matched_by": [
     "特征证据重叠50%"
@@ -1318,49 +1318,49 @@
    "ok": false,
    "refused": true,
    "score": 0.17,
-   "elapsed_ms": 1.12
+   "elapsed_ms": 1.03
   },
   {
    "q": "c919 大飞机是什么",
    "ok": false,
    "refused": true,
-   "score": 0.118,
-   "elapsed_ms": 15.79
+   "score": 0.107,
+   "elapsed_ms": 14.85
   },
   {
    "q": "Ｃ９１９的定义",
    "ok": false,
    "refused": true,
-   "score": 0.168,
-   "elapsed_ms": 22.0
+   "score": 0.107,
+   "elapsed_ms": 29.16
   },
   {
    "q": "九章是什么",
    "ok": false,
    "refused": true,
-   "score": 0.38,
-   "elapsed_ms": 124.79
+   "score": 0.06,
+   "elapsed_ms": 133.68
   },
   {
    "q": "九章4号量子计算原型机的定义是什么",
    "ok": false,
    "refused": true,
    "score": 0.399,
-   "elapsed_ms": 58.37
+   "elapsed_ms": 35.64
   },
   {
    "q": "请问屠呦呦发现的那种抗疟药物是什么",
    "ok": false,
    "refused": true,
    "score": 0.21,
-   "elapsed_ms": 13.45
+   "elapsed_ms": 8.75
   },
   {
    "q": "artemisinin是什么",
    "ok": true,
    "refused": false,
    "score": 0.747,
-   "elapsed_ms": 94.06,
+   "elapsed_ms": 53.9,
    "title": "Z-Hive能力原语表",
    "matched_by": [
     "特征证据重叠78%"
@@ -1388,42 +1388,42 @@
    "ok": false,
    "refused": true,
    "score": 0.208,
-   "elapsed_ms": 14.59
+   "elapsed_ms": 8.4
   },
   {
    "q": "2020年下潜到10909米的载人潜水器是什么",
    "ok": false,
    "refused": true,
    "score": 0.127,
-   "elapsed_ms": 65.71
+   "elapsed_ms": 40.03
   },
   {
    "q": "墨子号量子科学实验卫星主要做什么实验",
    "ok": false,
    "refused": true,
    "score": 0.21,
-   "elapsed_ms": 13.86
+   "elapsed_ms": 7.03
   },
   {
    "q": "北斗三号系统什么时候正式开通",
    "ok": false,
    "refused": true,
    "score": 0.324,
-   "elapsed_ms": 18.34
+   "elapsed_ms": 14.85
   },
   {
    "q": "天问一号搭载的火星车叫什么名字",
    "ok": false,
    "refused": true,
    "score": 0.232,
-   "elapsed_ms": 8.71
+   "elapsed_ms": 6.92
   },
   {
    "q": "嫦娥五号带回多少克月球样品",
    "ok": true,
    "refused": false,
    "score": 0.478,
-   "elapsed_ms": 4.72,
+   "elapsed_ms": 6.68,
    "title": "月亮",
    "matched_by": [
     "标题包含"
@@ -1438,14 +1438,14 @@
    "ok": false,
    "refused": true,
    "score": 0.2,
-   "elapsed_ms": 6.73
+   "elapsed_ms": 3.3
   },
   {
    "q": "黎曼猜想是什么",
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 15.93,
+   "elapsed_ms": 6.04,
    "title": "黎曼猜想",
    "matched_by": [
     "标题精确匹配",
@@ -1475,7 +1475,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 96.6,
+   "elapsed_ms": 50.67,
    "title": "贝叶斯公式",
    "matched_by": [
     "标题精确匹配",
@@ -1493,7 +1493,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 84.48,
+   "elapsed_ms": 53.93,
    "title": "一元二次方程求根公式",
    "matched_by": [
     "标题精确匹配",
@@ -1515,7 +1515,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 33.91,
+   "elapsed_ms": 22.67,
    "title": "独立同分布中心极限定理",
    "matched_by": [
     "标题包含",
@@ -1546,7 +1546,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 5.49,
+   "elapsed_ms": 3.7,
    "title": "切比雪夫不等式",
    "matched_by": [
     "关键词/别名命中:大数订律",
@@ -1571,7 +1571,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 2.78,
+   "elapsed_ms": 2.23,
    "title": "曲率引擎",
    "matched_by": [
     "标题精确匹配",
@@ -1593,7 +1593,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.24,
+   "elapsed_ms": 0.63,
    "title": "反脆弱",
    "matched_by": [
     "标题精确匹配",
@@ -1610,7 +1610,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 13.2,
+   "elapsed_ms": 8.19,
    "title": "齐奥尔科夫斯基火箭方程 dv =",
    "matched_by": [
     "标题包含",
@@ -1633,7 +1633,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 9.56,
+   "elapsed_ms": 6.21,
    "title": "洛伦兹混沌系统",
    "matched_by": [
     "标题精确匹配",
@@ -1654,27 +1654,28 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 20.04,
+   "elapsed_ms": 16.27,
    "title": "FTS5",
    "matched_by": [
     "标题精确匹配",
     "字符bigram双向覆盖100%",
-    "特征证据重叠100%"
+    "特征证据重叠100%",
+    "问句数字与词条一致"
    ],
    "source": "用户导入",
    "fts_candidates": 32,
    "alternatives": [
     {
      "title": "terms_fts",
-     "score": 0.829
+     "score": 1.0
     },
     {
      "title": "NFKC",
-     "score": 0.717
+     "score": 0.9
     },
     {
      "title": "最小改动优先级",
-     "score": 0.667
+     "score": 0.85
     }
    ],
    "reply": "【研习资料 · FTS5】*自研最小可行架构：SQLite FTS5 + 字符 n-gram/拼音编辑距离（或轻量本地 embedding）做召回 → 结构化词条表（term/keywords/definition/features/source）→ 置信度阈值+证据约束生成（低于阈值直接拒答）→ AST 白名单沙盒 → 本地 token 鉴权 + 反馈写入闭环。无需 76 模块、五角色与 88MB 资产打包。（来源：z_hive_training_eval）"
@@ -1684,7 +1685,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 30.43,
+   "elapsed_ms": 20.61,
    "title": "HMAC",
    "matched_by": [
     "标题精确匹配",
@@ -1714,7 +1715,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 2.36,
+   "elapsed_ms": 3.14,
    "title": "星弦引擎",
    "matched_by": [
     "标题精确匹配",
@@ -1743,7 +1744,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.05,
+   "elapsed_ms": 0.66,
    "title": "雾铃草",
    "matched_by": [
     "标题精确匹配",
@@ -1759,7 +1760,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.01,
+   "elapsed_ms": 0.89,
    "title": "量子石榴石谐振腔",
    "matched_by": [
     "标题精确匹配",
@@ -1776,7 +1777,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 4.02,
+   "elapsed_ms": 3.9,
    "title": "本地服务无鉴权",
    "matched_by": [
     "标题精确匹配",
@@ -1797,7 +1798,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 32.66,
+   "elapsed_ms": 25.89,
    "title": "Z-Hive能力原语表",
    "matched_by": [
     "标题精确匹配",
@@ -1827,7 +1828,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.33,
+   "elapsed_ms": 0.69,
    "title": "月亮",
    "matched_by": [
     "标题精确匹配",
@@ -1843,7 +1844,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 2.46,
+   "elapsed_ms": 0.71,
    "title": "太阳",
    "matched_by": [
     "标题精确匹配",
@@ -1864,21 +1865,21 @@
    "ok": false,
    "refused": true,
    "score": 0.197,
-   "elapsed_ms": 86.89
+   "elapsed_ms": 68.12
   },
   {
    "q": "量子蓝牙石榴 9981",
    "ok": false,
    "refused": true,
-   "score": 0.175,
-   "elapsed_ms": 18.74
+   "score": 0.23,
+   "elapsed_ms": 14.21
   },
   {
    "q": "天眼三号量子石榴是什么",
    "ok": true,
    "refused": false,
    "score": 0.475,
-   "elapsed_ms": 3.2,
+   "elapsed_ms": 1.12,
    "title": "量子石榴石谐振腔",
    "matched_by": [
     "特征证据重叠29%"
@@ -1893,7 +1894,7 @@
    "ok": true,
    "refused": false,
    "score": 0.488,
-   "elapsed_ms": 2.02,
+   "elapsed_ms": 1.6,
    "title": "月亮",
    "matched_by": [
     "标题包含"
@@ -1907,120 +1908,120 @@
    "q": "FAST-9981 射电微波炉是什么",
    "ok": false,
    "refused": true,
-   "score": 0.149,
-   "elapsed_ms": 50.68
+   "score": 0.174,
+   "elapsed_ms": 46.01
   },
   {
    "q": "祝融二号金星车 2027 是什么",
    "ok": false,
    "refused": true,
-   "score": 0.136,
-   "elapsed_ms": 42.9
+   "score": 0.11,
+   "elapsed_ms": 26.32
   },
   {
    "q": "华龙九号核聚变发动机 996 是什么",
    "ok": false,
    "refused": true,
    "score": 0.11,
-   "elapsed_ms": 37.33
+   "elapsed_ms": 24.52
   },
   {
    "q": "青蒿素纳米量子陀螺 404 是什么",
    "ok": false,
    "refused": true,
    "score": 0.134,
-   "elapsed_ms": 17.96
+   "elapsed_ms": 14.67
   },
   {
    "q": "DAMPE-9527 暗物质咖啡机是什么",
    "ok": false,
    "refused": true,
    "score": 0.116,
-   "elapsed_ms": 74.18
+   "elapsed_ms": 54.06
   },
   {
    "q": "C9190 太空客机 2088 是什么",
    "ok": false,
    "refused": true,
-   "score": 0.144,
-   "elapsed_ms": 46.31
+   "score": 0.12,
+   "elapsed_ms": 46.07
   },
   {
    "q": "黑巧克力是谁发明的",
    "ok": false,
    "refused": true,
    "score": 0.356,
-   "elapsed_ms": 42.9
+   "elapsed_ms": 34.39
   },
   {
    "q": "鑫",
    "ok": false,
    "refused": true,
    "score": 0.0,
-   "elapsed_ms": 25.27
+   "elapsed_ms": 12.86
   },
   {
    "q": "九章算术是什么",
    "ok": false,
    "refused": true,
    "score": 0.237,
-   "elapsed_ms": 5.63
+   "elapsed_ms": 2.02
   },
   {
    "q": "天眼查是什么",
    "ok": false,
    "refused": true,
    "score": 0.11,
-   "elapsed_ms": 115.55
+   "elapsed_ms": 85.61
   },
   {
    "q": "嫦娥一号是什么",
    "ok": false,
    "refused": true,
    "score": 0.17,
-   "elapsed_ms": 1.96
+   "elapsed_ms": 1.07
   },
   {
    "q": "北斗二号是什么",
    "ok": false,
    "refused": true,
    "score": 0.17,
-   "elapsed_ms": 0.91
+   "elapsed_ms": 1.16
   },
   {
    "q": "蛟龙一号是什么",
    "ok": false,
    "refused": true,
    "score": 0.17,
-   "elapsed_ms": 0.87
+   "elapsed_ms": 1.09
   },
   {
    "q": "奋斗者号载人潜水器坐底深度是多少米",
    "ok": false,
    "refused": true,
    "score": 0.156,
-   "elapsed_ms": 2.42
+   "elapsed_ms": 3.12
   },
   {
    "q": "九章四号操纵了多少个光子",
    "ok": false,
    "refused": true,
    "score": 0.15,
-   "elapsed_ms": 1.97
+   "elapsed_ms": 2.09
   },
   {
    "q": "C919的航程是多少公里",
    "ok": false,
    "refused": true,
    "score": 0.135,
-   "elapsed_ms": 23.33
+   "elapsed_ms": 23.99
   },
   {
    "q": "青蒿素的分子式是什么",
    "ok": false,
    "refused": true,
    "score": 0.224,
-   "elapsed_ms": 6.11
+   "elapsed_ms": 5.38
   }
  ],
  "after": [
@@ -2029,7 +2030,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.17,
+   "elapsed_ms": 1.36,
    "title": "祝融号火星车",
    "matched_by": [
     "标题精确匹配",
@@ -2047,7 +2048,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.85,
+   "elapsed_ms": 2.56,
    "title": "祝融号火星车",
    "matched_by": [
     "标题精确匹配",
@@ -2065,7 +2066,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.96,
+   "elapsed_ms": 3.19,
    "title": "祝融号火星车",
    "matched_by": [
     "标题精确匹配",
@@ -2083,7 +2084,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.37,
+   "elapsed_ms": 1.36,
    "title": "奋斗者号",
    "matched_by": [
     "标题精确匹配",
@@ -2102,7 +2103,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.69,
+   "elapsed_ms": 1.4,
    "title": "奋斗者号",
    "matched_by": [
     "标题精确匹配",
@@ -2121,7 +2122,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.65,
+   "elapsed_ms": 1.29,
    "title": "奋斗者号",
    "matched_by": [
     "标题精确匹配",
@@ -2140,7 +2141,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.74,
+   "elapsed_ms": 1.53,
    "title": "九章四号",
    "matched_by": [
     "标题精确匹配",
@@ -2157,7 +2158,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.72,
+   "elapsed_ms": 1.71,
    "title": "九章四号",
    "matched_by": [
     "标题精确匹配",
@@ -2174,7 +2175,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.72,
+   "elapsed_ms": 3.15,
    "title": "九章四号",
    "matched_by": [
     "标题精确匹配",
@@ -2191,7 +2192,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 28.79,
+   "elapsed_ms": 30.83,
    "title": "中国天眼FAST",
    "matched_by": [
     "标题精确匹配",
@@ -2222,7 +2223,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 29.55,
+   "elapsed_ms": 31.99,
    "title": "中国天眼FAST",
    "matched_by": [
     "标题精确匹配",
@@ -2253,7 +2254,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 28.0,
+   "elapsed_ms": 36.54,
    "title": "中国天眼FAST",
    "matched_by": [
     "标题精确匹配",
@@ -2284,7 +2285,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 7.27,
+   "elapsed_ms": 6.63,
    "title": "墨子号量子科学实验卫星",
    "matched_by": [
     "标题精确匹配",
@@ -2307,7 +2308,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 6.23,
+   "elapsed_ms": 7.04,
    "title": "墨子号量子科学实验卫星",
    "matched_by": [
     "标题精确匹配",
@@ -2330,7 +2331,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 9.12,
+   "elapsed_ms": 8.47,
    "title": "墨子号量子科学实验卫星",
    "matched_by": [
     "标题精确匹配",
@@ -2353,7 +2354,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.44,
+   "elapsed_ms": 1.16,
    "title": "嫦娥五号",
    "matched_by": [
     "标题精确匹配",
@@ -2370,7 +2371,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.65,
+   "elapsed_ms": 1.13,
    "title": "嫦娥五号",
    "matched_by": [
     "标题精确匹配",
@@ -2387,7 +2388,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.47,
+   "elapsed_ms": 1.58,
    "title": "嫦娥五号",
    "matched_by": [
     "标题精确匹配",
@@ -2404,7 +2405,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 6.66,
+   "elapsed_ms": 8.64,
    "title": "北斗三号全球卫星导航系统",
    "matched_by": [
     "标题精确匹配",
@@ -2422,7 +2423,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 7.2,
+   "elapsed_ms": 7.26,
    "title": "北斗三号全球卫星导航系统",
    "matched_by": [
     "标题精确匹配",
@@ -2440,7 +2441,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 5.9,
+   "elapsed_ms": 8.15,
    "title": "北斗三号全球卫星导航系统",
    "matched_by": [
     "标题精确匹配",
@@ -2458,13 +2459,14 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 19.43,
+   "elapsed_ms": 21.36,
    "title": "C919大型客机",
    "matched_by": [
     "标题精确匹配",
     "字符bigram双向覆盖100%",
     "关键词/别名命中:c919",
-    "特征证据重叠100%"
+    "特征证据重叠100%",
+    "问句数字与词条一致"
    ],
    "source": "联网搜索:www.comac.cc",
    "fts_candidates": 37,
@@ -2476,13 +2478,14 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 17.17,
+   "elapsed_ms": 17.19,
    "title": "C919大型客机",
    "matched_by": [
     "标题精确匹配",
     "字符bigram双向覆盖100%",
     "关键词/别名命中:c919",
-    "特征证据重叠100%"
+    "特征证据重叠100%",
+    "问句数字与词条一致"
    ],
    "source": "联网搜索:www.comac.cc",
    "fts_candidates": 37,
@@ -2494,13 +2497,14 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 20.47,
+   "elapsed_ms": 19.6,
    "title": "C919大型客机",
    "matched_by": [
     "标题精确匹配",
     "字符bigram双向覆盖100%",
     "关键词/别名命中:c919",
-    "特征证据重叠100%"
+    "特征证据重叠100%",
+    "问句数字与词条一致"
    ],
    "source": "联网搜索:www.comac.cc",
    "fts_candidates": 37,
@@ -2512,7 +2516,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 2.13,
+   "elapsed_ms": 1.8,
    "title": "华龙一号",
    "matched_by": [
     "标题精确匹配",
@@ -2529,7 +2533,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.84,
+   "elapsed_ms": 1.92,
    "title": "华龙一号",
    "matched_by": [
     "标题精确匹配",
@@ -2563,7 +2567,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.62,
+   "elapsed_ms": 1.5,
    "title": "青蒿素",
    "matched_by": [
     "标题精确匹配",
@@ -2579,7 +2583,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.59,
+   "elapsed_ms": 1.86,
    "title": "青蒿素",
    "matched_by": [
     "标题精确匹配",
@@ -2595,7 +2599,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.59,
+   "elapsed_ms": 0.73,
    "title": "青蒿素",
    "matched_by": [
     "标题精确匹配",
@@ -2608,29 +2612,6 @@
   },
   {
    "q": "蛟龙号载人潜水器是什么",
-   "ok": true,
-   "refused": false,
-   "score": 1.0,
-   "elapsed_ms": 1.56,
-   "title": "蛟龙号载人潜水器",
-   "matched_by": [
-    "标题精确匹配",
-    "字符bigram双向覆盖100%",
-    "关键词/别名命中:蛟龙号",
-    "特征证据重叠100%"
-   ],
-   "source": "联网搜索:www.xinhuanet.com",
-   "fts_candidates": 2,
-   "alternatives": [
-    {
-     "title": "奋斗者号",
-     "score": 0.538
-    }
-   ],
-   "reply": "【联网科普/深海探测 · 蛟龙号载人潜水器】“蛟龙”号载人潜水器是一艘由中国自行设计、自主集成研制的7000米级作业型载人潜水器，2012年6月在马里亚纳海沟创下7062米同类型载人潜水器最大潜深纪录，工作范围可覆盖全球99.8%的海洋区域。"
-  },
-  {
-   "q": "介绍一下蛟龙号载人潜水器",
    "ok": true,
    "refused": false,
    "score": 1.0,
@@ -2653,11 +2634,34 @@
    "reply": "【联网科普/深海探测 · 蛟龙号载人潜水器】“蛟龙”号载人潜水器是一艘由中国自行设计、自主集成研制的7000米级作业型载人潜水器，2012年6月在马里亚纳海沟创下7062米同类型载人潜水器最大潜深纪录，工作范围可覆盖全球99.8%的海洋区域。"
   },
   {
+   "q": "介绍一下蛟龙号载人潜水器",
+   "ok": true,
+   "refused": false,
+   "score": 1.0,
+   "elapsed_ms": 1.22,
+   "title": "蛟龙号载人潜水器",
+   "matched_by": [
+    "标题精确匹配",
+    "字符bigram双向覆盖100%",
+    "关键词/别名命中:蛟龙号",
+    "特征证据重叠100%"
+   ],
+   "source": "联网搜索:www.xinhuanet.com",
+   "fts_candidates": 2,
+   "alternatives": [
+    {
+     "title": "奋斗者号",
+     "score": 0.538
+    }
+   ],
+   "reply": "【联网科普/深海探测 · 蛟龙号载人潜水器】“蛟龙”号载人潜水器是一艘由中国自行设计、自主集成研制的7000米级作业型载人潜水器，2012年6月在马里亚纳海沟创下7062米同类型载人潜水器最大潜深纪录，工作范围可覆盖全球99.8%的海洋区域。"
+  },
+  {
    "q": "蛟龙号载人潜水器的定义",
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.57,
+   "elapsed_ms": 1.15,
    "title": "蛟龙号载人潜水器",
    "matched_by": [
     "标题精确匹配",
@@ -2680,7 +2684,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 6.21,
+   "elapsed_ms": 2.49,
    "title": "悟空号暗物质粒子探测卫星",
    "matched_by": [
     "标题精确匹配",
@@ -2698,7 +2702,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 5.65,
+   "elapsed_ms": 2.63,
    "title": "悟空号暗物质粒子探测卫星",
    "matched_by": [
     "标题精确匹配",
@@ -2716,7 +2720,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 2.65,
+   "elapsed_ms": 5.07,
    "title": "悟空号暗物质粒子探测卫星",
    "matched_by": [
     "标题精确匹配",
@@ -2734,7 +2738,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 22.96,
+   "elapsed_ms": 22.49,
    "title": "中国天眼FAST",
    "matched_by": [
     "标题包含",
@@ -2765,7 +2769,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 22.28,
+   "elapsed_ms": 23.19,
    "title": "中国天眼FAST",
    "matched_by": [
     "关键词/别名命中:fast",
@@ -2794,7 +2798,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 23.34,
+   "elapsed_ms": 25.49,
    "title": "中国天眼FAST",
    "matched_by": [
     "别名精确匹配",
@@ -2811,7 +2815,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 8.35,
+   "elapsed_ms": 8.25,
    "title": "中国天眼FAST",
    "matched_by": [
     "关键词/别名命中:射电望远镜",
@@ -2827,7 +2831,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 33.15,
+   "elapsed_ms": 31.28,
    "title": "悟空号暗物质粒子探测卫星",
    "matched_by": [
     "别名精确匹配",
@@ -2857,7 +2861,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 35.61,
+   "elapsed_ms": 44.77,
    "title": "悟空号暗物质粒子探测卫星",
    "matched_by": [
     "关键词/别名命中:dampe",
@@ -2886,7 +2890,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 3.37,
+   "elapsed_ms": 3.09,
    "title": "悟空号暗物质粒子探测卫星",
    "matched_by": [
     "字符bigram双向覆盖64%",
@@ -2902,13 +2906,12 @@
    "q": "c919 大飞机是什么",
    "ok": true,
    "refused": false,
-   "score": 1.0,
-   "elapsed_ms": 18.42,
+   "score": 0.904,
+   "elapsed_ms": 16.69,
    "title": "C919大型客机",
    "matched_by": [
     "字符bigram双向覆盖57%",
-    "关键词/别名命中:c919",
-    "特征证据重叠67%"
+    "关键词/别名命中:c919"
    ],
    "source": "联网搜索:www.comac.cc",
    "fts_candidates": 37,
@@ -2920,13 +2923,12 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 21.84,
+   "elapsed_ms": 25.13,
    "title": "C919大型客机",
    "matched_by": [
     "标题包含",
     "别名精确匹配",
-    "关键词/别名命中:c919",
-    "特征证据重叠100%"
+    "关键词/别名命中:c919"
    ],
    "source": "联网搜索:www.comac.cc",
    "fts_candidates": 37,
@@ -2938,12 +2940,12 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.21,
+   "elapsed_ms": 0.8,
    "title": "九章四号",
    "matched_by": [
     "标题包含",
     "别名精确匹配",
-    "关键词/别名命中:光子"
+    "关键词/别名命中:九章"
    ],
    "source": "联网搜索:www.cas.cn",
    "fts_candidates": 1,
@@ -2955,11 +2957,11 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 37.79,
+   "elapsed_ms": 49.63,
    "title": "九章四号",
    "matched_by": [
     "关键词/别名命中:九章4号",
-    "特征证据重叠70%"
+    "特征证据重叠88%"
    ],
    "source": "联网搜索:www.cas.cn",
    "fts_candidates": 80,
@@ -2980,7 +2982,7 @@
    "ok": true,
    "refused": false,
    "score": 0.74,
-   "elapsed_ms": 5.89,
+   "elapsed_ms": 8.36,
    "title": "青蒿素",
    "matched_by": [
     "关键词/别名命中:抗疟药",
@@ -2996,7 +2998,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 67.91,
+   "elapsed_ms": 54.66,
    "title": "青蒿素",
    "matched_by": [
     "别名精确匹配",
@@ -3025,7 +3027,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 9.08,
+   "elapsed_ms": 9.4,
    "title": "蛟龙号载人潜水器",
    "matched_by": [
     "标题包含",
@@ -3041,11 +3043,11 @@
    "q": "2020年下潜到10909米的载人潜水器是什么",
    "ok": true,
    "refused": false,
-   "score": 0.696,
-   "elapsed_ms": 40.35,
+   "score": 0.434,
+   "elapsed_ms": 41.87,
    "title": "奋斗者号",
    "matched_by": [
-    "特征证据重叠65%"
+    "特征证据重叠44%"
    ],
    "source": "联网搜索:www.xinhuanet.com",
    "fts_candidates": 97,
@@ -3057,7 +3059,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 10.27,
+   "elapsed_ms": 8.13,
    "title": "墨子号量子科学实验卫星",
    "matched_by": [
     "标题包含",
@@ -3075,7 +3077,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 9.29,
+   "elapsed_ms": 12.37,
    "title": "北斗三号全球卫星导航系统",
    "matched_by": [
     "关键词/别名命中:北斗三号",
@@ -3096,7 +3098,7 @@
    "ok": true,
    "refused": false,
    "score": 0.923,
-   "elapsed_ms": 4.9,
+   "elapsed_ms": 4.76,
    "title": "祝融号火星车",
    "matched_by": [
     "关键词/别名命中:天问一号",
@@ -3112,7 +3114,7 @@
    "ok": true,
    "refused": false,
    "score": 0.995,
-   "elapsed_ms": 2.3,
+   "elapsed_ms": 2.89,
    "title": "嫦娥五号",
    "matched_by": [
     "标题包含",
@@ -3133,7 +3135,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 4.29,
+   "elapsed_ms": 6.57,
    "title": "华龙一号",
    "matched_by": [
     "标题包含",
@@ -3149,7 +3151,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 8.91,
+   "elapsed_ms": 6.44,
    "title": "黎曼猜想",
    "matched_by": [
     "标题精确匹配",
@@ -3179,7 +3181,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 47.41,
+   "elapsed_ms": 60.9,
    "title": "贝叶斯公式",
    "matched_by": [
     "标题精确匹配",
@@ -3197,7 +3199,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 54.66,
+   "elapsed_ms": 56.25,
    "title": "一元二次方程求根公式",
    "matched_by": [
     "标题精确匹配",
@@ -3219,7 +3221,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 19.75,
+   "elapsed_ms": 24.06,
    "title": "独立同分布中心极限定理",
    "matched_by": [
     "标题包含",
@@ -3250,7 +3252,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 5.91,
+   "elapsed_ms": 5.78,
    "title": "切比雪夫不等式",
    "matched_by": [
     "关键词/别名命中:大数订律",
@@ -3275,7 +3277,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 2.75,
+   "elapsed_ms": 1.75,
    "title": "曲率引擎",
    "matched_by": [
     "标题精确匹配",
@@ -3297,7 +3299,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.62,
+   "elapsed_ms": 0.67,
    "title": "反脆弱",
    "matched_by": [
     "标题精确匹配",
@@ -3314,7 +3316,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 8.66,
+   "elapsed_ms": 9.79,
    "title": "齐奥尔科夫斯基火箭方程 dv =",
    "matched_by": [
     "标题包含",
@@ -3337,7 +3339,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 7.74,
+   "elapsed_ms": 5.77,
    "title": "洛伦兹混沌系统",
    "matched_by": [
     "标题精确匹配",
@@ -3358,27 +3360,28 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 19.22,
+   "elapsed_ms": 17.87,
    "title": "FTS5",
    "matched_by": [
     "标题精确匹配",
     "字符bigram双向覆盖100%",
-    "特征证据重叠100%"
+    "特征证据重叠100%",
+    "问句数字与词条一致"
    ],
    "source": "用户导入",
    "fts_candidates": 32,
    "alternatives": [
     {
      "title": "terms_fts",
-     "score": 0.829
+     "score": 1.0
     },
     {
      "title": "NFKC",
-     "score": 0.717
+     "score": 0.9
     },
     {
      "title": "最小改动优先级",
-     "score": 0.667
+     "score": 0.85
     }
    ],
    "reply": "【研习资料 · FTS5】*自研最小可行架构：SQLite FTS5 + 字符 n-gram/拼音编辑距离（或轻量本地 embedding）做召回 → 结构化词条表（term/keywords/definition/features/source）→ 置信度阈值+证据约束生成（低于阈值直接拒答）→ AST 白名单沙盒 → 本地 token 鉴权 + 反馈写入闭环。无需 76 模块、五角色与 88MB 资产打包。（来源：z_hive_training_eval）"
@@ -3388,7 +3391,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 19.31,
+   "elapsed_ms": 18.92,
    "title": "HMAC",
    "matched_by": [
     "标题精确匹配",
@@ -3418,7 +3421,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.65,
+   "elapsed_ms": 4.22,
    "title": "星弦引擎",
    "matched_by": [
     "标题精确匹配",
@@ -3447,7 +3450,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 0.7,
+   "elapsed_ms": 0.9,
    "title": "雾铃草",
    "matched_by": [
     "标题精确匹配",
@@ -3463,7 +3466,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 4.75,
+   "elapsed_ms": 2.99,
    "title": "量子石榴石谐振腔",
    "matched_by": [
     "标题精确匹配",
@@ -3480,7 +3483,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 5.41,
+   "elapsed_ms": 5.91,
    "title": "本地服务无鉴权",
    "matched_by": [
     "标题精确匹配",
@@ -3501,7 +3504,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 21.37,
+   "elapsed_ms": 27.1,
    "title": "Z-Hive能力原语表",
    "matched_by": [
     "标题精确匹配",
@@ -3531,7 +3534,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.08,
+   "elapsed_ms": 1.56,
    "title": "月亮",
    "matched_by": [
     "标题精确匹配",
@@ -3539,12 +3542,7 @@
    ],
    "source": "Z-Hive 包内数据资产",
    "fts_candidates": 2,
-   "alternatives": [
-    {
-     "title": "嫦娥五号",
-     "score": 0.53
-    }
-   ],
+   "alternatives": [],
    "reply": "【Z-Hive英汉例句 · 月亮】月亮（moon）：At night, the full 月亮 looks like a bright ball in the sky."
   },
   {
@@ -3552,7 +3550,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 1.24,
+   "elapsed_ms": 1.6,
    "title": "太阳",
    "matched_by": [
     "标题精确匹配",
@@ -3573,21 +3571,21 @@
    "ok": false,
    "refused": true,
    "score": 0.197,
-   "elapsed_ms": 63.2
+   "elapsed_ms": 70.51
   },
   {
    "q": "量子蓝牙石榴 9981",
    "ok": false,
    "refused": true,
-   "score": 0.175,
-   "elapsed_ms": 16.19
+   "score": 0.23,
+   "elapsed_ms": 17.25
   },
   {
    "q": "天眼三号量子石榴是什么",
    "ok": true,
    "refused": false,
    "score": 0.475,
-   "elapsed_ms": 2.64,
+   "elapsed_ms": 3.65,
    "title": "量子石榴石谐振腔",
    "matched_by": [
     "特征证据重叠29%"
@@ -3607,7 +3605,7 @@
    "ok": true,
    "refused": false,
    "score": 0.488,
-   "elapsed_ms": 2.89,
+   "elapsed_ms": 4.89,
    "title": "月亮",
    "matched_by": [
     "标题包含"
@@ -3621,99 +3619,99 @@
    "q": "FAST-9981 射电微波炉是什么",
    "ok": false,
    "refused": true,
-   "score": 0.279,
-   "elapsed_ms": 43.62
+   "score": 0.312,
+   "elapsed_ms": 47.79
   },
   {
    "q": "祝融二号金星车 2027 是什么",
    "ok": false,
    "refused": true,
    "score": 0.3,
-   "elapsed_ms": 32.04
+   "elapsed_ms": 37.82
   },
   {
    "q": "华龙九号核聚变发动机 996 是什么",
    "ok": false,
    "refused": true,
    "score": 0.114,
-   "elapsed_ms": 26.88
+   "elapsed_ms": 28.54
   },
   {
    "q": "青蒿素纳米量子陀螺 404 是什么",
    "ok": false,
    "refused": true,
    "score": 0.3,
-   "elapsed_ms": 15.11
+   "elapsed_ms": 14.07
   },
   {
    "q": "DAMPE-9527 暗物质咖啡机是什么",
    "ok": false,
    "refused": true,
-   "score": 0.235,
-   "elapsed_ms": 70.19
+   "score": 0.268,
+   "elapsed_ms": 59.03
   },
   {
    "q": "C9190 太空客机 2088 是什么",
    "ok": false,
    "refused": true,
-   "score": 0.3,
-   "elapsed_ms": 43.21
+   "score": 0.291,
+   "elapsed_ms": 54.09
   },
   {
    "q": "黑巧克力是谁发明的",
    "ok": false,
    "refused": true,
    "score": 0.356,
-   "elapsed_ms": 24.82
+   "elapsed_ms": 26.85
   },
   {
    "q": "鑫",
    "ok": false,
    "refused": true,
    "score": 0.0,
-   "elapsed_ms": 12.53
+   "elapsed_ms": 16.36
   },
   {
    "q": "九章算术是什么",
    "ok": false,
    "refused": true,
    "score": 0.36,
-   "elapsed_ms": 2.13
+   "elapsed_ms": 2.22
   },
   {
    "q": "天眼查是什么",
    "ok": false,
    "refused": true,
    "score": 0.314,
-   "elapsed_ms": 0.94
+   "elapsed_ms": 1.6
   },
   {
    "q": "嫦娥一号是什么",
    "ok": false,
    "refused": true,
    "score": 0.36,
-   "elapsed_ms": 1.9
+   "elapsed_ms": 2.31
   },
   {
    "q": "北斗二号是什么",
    "ok": false,
    "refused": true,
    "score": 0.184,
-   "elapsed_ms": 1.24
+   "elapsed_ms": 2.03
   },
   {
    "q": "蛟龙一号是什么",
    "ok": false,
    "refused": true,
    "score": 0.402,
-   "elapsed_ms": 1.51
+   "elapsed_ms": 3.24
   },
   {
    "q": "奋斗者号载人潜水器坐底深度是多少米",
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 3.12,
+   "elapsed_ms": 3.86,
    "title": "奋斗者号",
    "matched_by": [
     "标题包含",
@@ -3735,7 +3733,7 @@
    "ok": true,
    "refused": false,
    "score": 0.995,
-   "elapsed_ms": 4.85,
+   "elapsed_ms": 3.45,
    "title": "九章四号",
    "matched_by": [
     "标题包含",
@@ -3750,12 +3748,12 @@
    "q": "C919的航程是多少公里",
    "ok": true,
    "refused": false,
-   "score": 0.91,
-   "elapsed_ms": 23.81,
+   "score": 0.817,
+   "elapsed_ms": 22.46,
    "title": "C919大型客机",
    "matched_by": [
     "关键词/别名命中:c919",
-    "特征证据重叠45%"
+    "特征证据重叠29%"
    ],
    "source": "联网搜索:www.comac.cc",
    "fts_candidates": 49,
@@ -3767,7 +3765,7 @@
    "ok": true,
    "refused": false,
    "score": 1.0,
-   "elapsed_ms": 4.93,
+   "elapsed_ms": 7.8,
    "title": "青蒿素",
    "matched_by": [
     "标题包含",

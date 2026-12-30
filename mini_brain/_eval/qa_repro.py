@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 
@@ -49,8 +50,11 @@ def copy_main(td):
 def post(port, path, data, token="qa"):
     req = urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), data=data, method="POST",
                                  headers={"X-Token": token, "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=8) as resp:
-        return resp.status, json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:  # 4xx/5xx 也是正常响应，不当作断连
+        return e.code, json.loads(e.read().decode("utf-8"))
 
 
 # ---------------- Q-01 P0 ----------------
@@ -116,7 +120,7 @@ def q03():
         finally:
             httpd.shutdown(); httpd.server_close()
         con.close()
-        return all(r != "no-exception" for r in res), "; ".join(res)
+        return (len(res) == 2 and all("RemoteDisconnected" in r for r in res)), "; ".join(res)
 
 
 # ---------------- Q-04 P1 ----------------
@@ -159,7 +163,8 @@ def q06():
         con.close()
     detail = "extract=%s; compare winner=%s line=%s" % (
         [(f["attr"], f["value_text"], f["value_num"]) for f in facts],
-        (r.get("compare") or {}).get("winner"), (r.get("reply") or "").splitlines()[0][:90])
+        (r.get("compare") or {}).get("winner"),
+        ((r.get("reply") or r.get("reason") or "").splitlines() or [""])[0][:90])
     bad = any(f["value_num"] == 0.0 for f in facts) and (r.get("compare") or {}).get("winner") == "甲城"
     return bad, detail
 
@@ -174,7 +179,8 @@ def q07():
         con.close()
     detail = "extract=%s; compare winner=%s line=%s" % (
         [(f["value_text"], f["value_num"]) for f in facts],
-        (r.get("compare") or {}).get("winner"), (r.get("reply") or "").splitlines()[0][:90])
+        (r.get("compare") or {}).get("winner"),
+        ((r.get("reply") or r.get("reason") or "").splitlines() or [""])[0][:90])
     return (all(f["value_num"] > 0 for f in facts) and len(facts) == 2
             and (r.get("compare") or {}).get("winner") == "暖湖"), detail
 
@@ -191,7 +197,8 @@ def q08():
         con.close()
     return (("25 瓦" in (r1.get("reply") or "")) and ("30 瓦" in (r2.get("reply") or ""))
             and len(tf) == 2), "效率: %s | 透光率: %s | 范围抽取=%s" % (
-        (r1.get("reply") or "").splitlines()[0][:80], (r2.get("reply") or "").splitlines()[0][:80],
+        ((r1.get("reply") or r1.get("reason") or "").splitlines() or [""])[0][:80],
+        ((r2.get("reply") or r2.get("reason") or "").splitlines() or [""])[0][:80],
         [(f["value_text"], f["value_num"]) for f in tf])
 
 
@@ -364,7 +371,8 @@ def q22():
         r = mb.ask(con, "丁炉和乙酶哪个更大")
         con.close()
     return (r.get("intent") == "compare") and (r.get("compare") or {}).get("attr") == "year", (
-        "attr=%s line=%s" % ((r.get("compare") or {}).get("attr"), (r.get("reply") or "").splitlines()[0][:90]))
+        "attr=%s line=%s" % ((r.get("compare") or {}).get("attr"),
+                             ((r.get("reply") or r.get("reason") or "").splitlines() or [""])[0][:90]))
 
 
 # ---------------- Q-23 P2 ----------------

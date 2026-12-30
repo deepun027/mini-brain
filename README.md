@@ -19,6 +19,9 @@ mini_brain/
     web_feed_eval.md     # 联网投喂实测报告（修复前）
     web_feed_eval_v2.md  # 四条改进落地后的复测报告
     p0_facts_compare.md / p1_causal.md / p2_multihop.md / p3_causal_synthetic_chain.md
+    qa_internal_test.md  # 内部 QA 缺陷报告（Q-01~Q-25）
+    qa_repro.py / qa_fix_verify.py  # 缺陷复现集 / 修复验收（F-01~F-25）
+    qa_fix_report.md     # 修复与回归报告
 ```
 
 ## 快速开始
@@ -52,6 +55,7 @@ python mini_brain.py --db data/your.sqlite3 --selftest   # 隔离库测试
 | 联网投喂 95 问 | 新增概念 36/36，变体 20/20，旧知识 18/18 零退化 |
 | 拒答护栏 | 10/12 → 10/12（与基线持平，新增误命中 0） |
 | 固化回归集 | 拒答 23/25（剩 2 条基线既有），命中 74/74，因果 9/9，主库多跳 7/7，合成库链式推理 18/18，幂等 OK |
+| 内部 QA 缺陷 | 25/25 已修复（P0 1 / P1 11 / P2 13），`qa_fix_verify.py` 25/25 PASS；回归与两批联网评测不退化 |
 
 ## 说明
 

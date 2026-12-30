@@ -85,6 +85,10 @@ YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 ORD_RE = re.compile(r"([一二三四五六七八九十零两])号")
 ORD_SUFFIX_RE = re.compile(r"[一二三四五六七八九十零两]号$")
 RESIDUE_RE = re.compile(r"^(?:\d+|[一二三四五六七八九十零两]+)(?:号|年|版|代|型)?$")
+# 「标题+年份」后允许的实质问法（如 甲城2024年人口多少 / 甲城2024年的数据）
+_YEAR_FOLLOW_RE = re.compile(
+    r"^(?:的?(?:人口|数据|信息|情况|资料|数量|数值|规模|产量|销量|价格|结果|进展|研究进展|变化|现状)"
+    r"|(?:人口|数据|信息|情况|资料|数量|数值|规模|产量|销量|价格)|有?(?:多少|几|多大|多高))")
 FACT_CUE = re.compile(
     r"(多少|几|什么材料|什么合金|什么型号|分子式|化学式|什么时候|哪一年|哪天|采用什么"
     r"|用的是什么|深度|高度|速度|精度|航程|重量|功率|寿命|为什么|如何|怎么"
@@ -92,6 +96,9 @@ FACT_CUE = re.compile(
 )
 ATOMIC_SUFFIX = "·事实"
 OPTIMIZE_EVERY = 32
+# 单字问句兜底：高频虚词/单字母/单数字不构成概念查询，直接拒答
+_SINGLE_STOP = set("的了是在有和与就不也都而及或很把被让给对从到向于之其这那哪个吗呢吧啊呀哦嗯我你他她它更最将会以为所")
+_CJK_RE = re.compile(r"^[\u4e00-\u9fff]$")
 
 
 def _canonical(s):
@@ -146,8 +153,9 @@ def _kw_match(k, qn):
         # ASCII 缩写/代号要求字母数字边界，防止 c919 命中 c9190、fast 命中 fast9981
         return re.search(r"(?<![a-z0-9])" + re.escape(k) + r"(?![a-z0-9])", qn) is not None
     if len(k) <= 2:
-        # 中文短别名只认精确相等或几乎占满问句，避免「祝融」「九章」被长问句吸走
-        return len(k) / max(len(qn), 1) >= 0.7
+        # 中文短别名只认精确相等或几乎占满问句，避免「祝融」「九章」被长问句吸走；
+        # 且要求问句不短于关键词，防止单字关键词反过来“覆盖”更短的虚词/单字问句
+        return k in qn and len(qn) >= len(k) and len(k) / max(len(qn), 1) >= 0.7
     return k in qn
 
 
@@ -180,6 +188,16 @@ def _residue_conflict(qn, t):
     before, after = qn[:idx], qn[idx + len(t):]
     residue = (before + after).strip()
     if RESIDUE_RE.match(after) or RESIDUE_RE.match(residue):
+        return True
+    # 「标题+年份+实质问句」（如「甲城2024年人口多少」）是合法事实问句，只按数字软降权；
+    # 仅「标题+年份后缀」且后面没有实质内容（如「星弦引擎2030是什么」「水的化学式2030」）才判伪概念
+    ym = re.match(r"^(\d{2,4})年(.*)$", after)
+    if ym:
+        rest = ym.group(2)
+        # 只有后接明确的属性/事实问法（人口、数据、多少…）才算合法事实问句；
+        # 「2027年最新研究」这类仍按伪造年份后缀拒答
+        if len(rest) >= 2 and _YEAR_FOLLOW_RE.match(rest):
+            return False
         return True
     return bool(re.match(r"(?:\d+|[一二三四五六七八九十零两]+号)", after))
 
@@ -224,6 +242,11 @@ def bigrams(s):
     if not s:
         return set()
     return {s[i:i + 2] for i in range(len(s) - 1)} or {s}
+
+
+def _text_bigrams(s):
+    """仅保留不含数字的 bigram：数字串不构成概念证据，避免「2025」靠正文年份误命中。"""
+    return {b for b in bigrams(s) if not any(c.isdigit() for c in b)}
 
 
 def ngram_tokens(text, n=2):
@@ -358,9 +381,12 @@ def init_db(path):
 
 # ---------------- P0 结构化事实抽取（term_facts）----------------
 FACT_UNIT_RE = re.compile(
-    r"(?<![\d.])(\d+(?:\.\d+)?)\s*(万|亿)?\s*"
+    r"(?<![\d.])([-−+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(万|亿)?\s*"
     r"(平方公里|平方千米|平方米|公顷|亩|毫米|厘米|千米|公里|米"
     r"|吨|千克|公斤|克|毫克|%|℃|摄氏度|千瓦|兆瓦|瓦)"
+)
+FACT_RANGE_PCT_RE = re.compile(
+    r"(?<![\d.])(\d+(?:\.\d+)?)\s*%\s*(?:[-~～—–至到])\s*(\d+(?:\.\d+)?)\s*%"
 )
 FACT_YEAR_RE = re.compile(r"(?<!\d)((?:19|20)\d{2})\s*年")
 FACT_MAG = {"万": 1e4, "亿": 1e8}
@@ -433,12 +459,26 @@ def _clause_at(sent, pos):
     return sent[left:]
 
 
+def _range_attr(sent, pos):
+    """范围值属性判定：与单值百分比一致，按分句线索区分透光率/效率/普通百分比。"""
+    cl = _clause_at(sent, pos)
+    if "透光率" in cl or "透过率" in cl:
+        return "transmittance"
+    if "效率" in cl:
+        return "efficiency"
+    return "percent"
+
+
 def extract_facts(definition, features):
-    """从定义/特征句中抽取结构化数值事实。保守策略：抽不准或语境不明就不抽。"""
+    """从定义/特征句中抽取结构化数值事实。保守策略：抽不准或语境不明就不抽。
+    入口先做 NFKC，全角数字/百分号与半角一致；千分位逗号与负号按原值解析；
+    区间值（如 30%-50%）保留区间文本且 value_num 置空，不擅自取上端参与比较。"""
     out, seen, texts = [], set(), []
     for part in (features, definition):
         for sent in re.split(r"[。；;！!\n]+", str(part or "")):
-            sent = sent.strip().strip('"“”')
+            # NFKC 会用 °C 表示 ℃，先还原成统一单位符号再抽取
+            sent = (unicodedata.normalize("NFKC", sent).replace("°C", "℃").replace("°c", "℃")
+                    .strip().strip('"“”'))
             if len(sent) >= 4:
                 texts.append(sent)
     for sent in texts:
@@ -450,8 +490,21 @@ def extract_facts(definition, features):
             seen.add(key)
             out.append({"attr": "year", "value_num": float(y), "unit": "年",
                         "value_text": m.group(0), "sentence": sent})
+        range_spans = []
+        for rm in FACT_RANGE_PCT_RE.finditer(sent):
+            attr = _range_attr(sent, rm.start())
+            vtext = "%s%%-%s%%" % (rm.group(1), rm.group(2))
+            range_spans.append((rm.start(), rm.end()))
+            key = (attr, None, vtext)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"attr": attr, "value_num": None, "unit": "%",
+                        "value_text": vtext, "sentence": sent})
         for m in FACT_UNIT_RE.finditer(sent):
-            num = float(m.group(1))
+            if any(s <= m.start() < e or s < m.end() <= e for s, e in range_spans):
+                continue  # 区间端点不拆成两个确定值
+            num = float(m.group(1).replace(",", "").replace("−", "-"))
             mag = FACT_MAG.get(m.group(2) or "", 1.0)
             dim, factor, base_unit = UNIT_DIM[m.group(3)]
             val = round(num * mag * factor, 6)
@@ -468,11 +521,7 @@ def extract_facts(definition, features):
             else:
                 attr = dim
                 if dim == "percent":
-                    cl = _clause_at(sent, m.start())
-                    if "透光率" in cl or "透过率" in cl:
-                        attr = "transmittance"
-                    elif "效率" in cl:
-                        attr = "efficiency"
+                    attr = _range_attr(sent, m.start())
             vtext = re.sub(r"\s+", "", m.group(0))
             key = (attr, val, vtext)
             if key in seen:
@@ -496,20 +545,21 @@ def facts_upsert(con, term_id, row):
 
 
 def facts_backfill(con):
-    """为尚无事实记录的旧词条补齐 term_facts，返回补齐条数。"""
+    """为尚无事实记录的旧词条补齐 term_facts，返回实际写入的事实条数。"""
     have = {r[0] for r in con.execute("SELECT DISTINCT term_id FROM term_facts")}
-    changed = 0
+    inserted = 0
     for r in con.execute("SELECT * FROM terms").fetchall():
         if r["id"] not in have:
             facts_upsert(con, r["id"], r)
-            changed += 1
-    if changed:
+            inserted += con.execute(
+                "SELECT count(*) FROM term_facts WHERE term_id=?", (r["id"],)).fetchone()[0]
+    if inserted:
         con.commit()
-    return changed
+    return inserted
 
 
 def facts_rebuild(con):
-    """按当前抽取规则重建全库 term_facts（抽取规则调整后使用）。"""
+    """按当前抽取规则重建全库 term_facts（抽取规则调整后使用），返回写入的事实条数。"""
     con.execute("DELETE FROM term_facts")
     con.commit()
     return facts_backfill(con)
@@ -534,6 +584,9 @@ _CONSEC = ("所以", "因此", "因而", "从而")
 # 隐含因果句式（使/让/条件-后/条件-时）：置信度低于显式触发词，仅在没有显式线索的句子上使用
 _IMPLICIT_SKIP_DOMAIN = re.compile(
     r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念|反馈补充")
+# 显式因果句只跳过公式/模板类非叙述域；反馈补充、百科等叙述文本仍允许抽显式因果
+_EXPLICIT_SKIP_DOMAIN = re.compile(
+    r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念")
 _MATH_SYM = re.compile(r"[=<>≤≥∈∀∃⇒→←↔∫∑≡√±^|\\]|_[a-zA-Z0-9]|[a-zA-Z]\d")
 _BOILER = re.compile(r"适用条件|验证结果|备注[:：]|变量与|核验详情|数学定义|相关公式|公式[:：]|定义[:：]")
 _SHI_RE = re.compile(r"(?<![使即假促迫致纵倘信大天特公密亲差])使(?!用|命|馆|者|得|唤|节|团|领)")
@@ -554,7 +607,7 @@ def _causal_sentences(definition, features):
     out = []
     for part in (features, definition):
         for sent in re.split(r"[。；;！!\n]+", str(part or "")):
-            sent = sent.strip().strip('"“”')
+            sent = unicodedata.normalize("NFKC", sent).strip().strip('"“”')
             if len(sent) >= 6:
                 out.append(sent)
     return out
@@ -616,71 +669,128 @@ def _implicit_causes(sent, domain=""):
     return out
 
 
+# 触发词前的否定表达（「不会导致」「不能引起」「并未造成」）：不得生成正向因果边。
+# 注意不能用宽泛的「不…$」，否则「丙素不足导致甲病」会被误判为否定。
+_NEG_BEFORE_CUE = re.compile(
+    r"(?:不会|不能|无法|并非|未必|不再|没有|不曾|并未|并不|绝不|决不|难以|无从|不|没|未|无|勿|别|莫)"
+    r"(?:会|能|可能|一定|必然|曾|直接|轻易|再)?$")
+
+
+def _cue_negated(sent, pos):
+    return bool(_NEG_BEFORE_CUE.search(sent[:pos].strip(" ，,、；;：:")))
+
+
+def _standalone_cue_clause(clause):
+    """判断分句是否能独立成完整因果句（触发词前后都有实质内容，如「A导致B」）。"""
+    for m in CAUSAL_CUE_RE.finditer(clause):
+        if _cue_negated(clause, m.start()):
+            continue
+        pre = clause[:m.start()].strip(" ，,、；;：:")
+        post = clause[m.end():].strip(" ，,、；;：:")
+        cue = m.group(0)
+        if cue in ("之所以", "因为", "由于", "源于", "起源于", "归因于", "得益于", "原因是"):
+            if cue in ("因为", "由于") and pre and len(pre) >= 2 and not re.search(
+                    r"所以|因此|因而|从而|于是", post):
+                continue
+            return True
+        if cue in _CONSEC and (len(pre) <= 4 or not pre):
+            continue
+        if pre and post and len(pre) >= 2 and len(post) >= 2:
+            return True
+    return False
+
+
+def _extract_explicit_from_sentence(sent, prev):
+    """对单个句子/分句抽取显式因果边，返回列表。"""
+    out = []
+    m = None
+    for cand in CAUSAL_CUE_RE.finditer(sent):
+        if not _cue_negated(sent, cand.start()):
+            m = cand
+            break
+    if not m:
+        return out
+    cue = m.group(0)
+    pre = sent[:m.start()].strip(" ，,、；;：:")
+    post = sent[m.end():].strip(" ，,、；;：:")
+    cause = effect = ""
+    evidence = sent
+    conf = 0.90
+    if cue == "之所以":
+        m2 = re.search(r"是因为|因为|由于|原因是", post)
+        if not m2:
+            return out
+        effect, cause = post[:m2.start()], post[m2.end():]
+    elif cue in ("因为", "由于"):
+        m2 = re.search(r"所以|因此|因而|从而|于是", post)
+        m3 = _CAUSE_SPLIT2.search(post)
+        if m2 and m2.start() > 0:
+            cause, effect = post[:m2.start()], post[m2.end():]
+        elif m3 and m3.start() > 0:
+            # 由于A，导致B
+            cause, effect = post[:m3.start()], post[m3.end():]
+        elif pre and len(pre) >= 2:
+            # B，因为A（倒装）
+            effect, cause = pre, post
+        else:
+            return out
+    elif cue in ("源于", "起源于", "归因于", "得益于", "原因是"):
+        if not pre:
+            return out
+        effect, cause = pre, post
+    else:  # 导致/致使/使得/造成/引发/引起/促使/所以/因此/因而/从而
+        if cue in _CONSEC and (len(pre) <= 4 or not pre):
+            # 「两人因此获得……」：结果句开头的短主语承接上一句
+            if not prev:
+                return out
+            cause, effect = prev, post
+            evidence = prev + "。" + sent
+            conf = 0.85
+        else:
+            cause, effect = pre, post
+    if not cause or len(cause) < 2 or not effect or len(effect) < 2:
+        return out
+    cause, effect = _clean_clause(cause), _clean_clause(effect)
+    if len(cause) < 2 or len(effect) < 2:
+        return out
+    out.append({"cue": cue, "cause": cause, "effect": effect,
+                "evidence": evidence, "confidence": conf})
+    return out
+
+
 def extract_causes(definition, features, domain=""):
     """从定义/特征句抽取因果边（原因 -> 结果），并保留原句作为证据。
     显式：之所以A是因为B / 因为A所以B / B因为A / 由于A导致B / A导致B / A源于B / 句首因此承接上句。
+    否定句（不会导致/不能引起/并未造成）不生成正向边；公式/套话/非叙述领域句不生成边。
+    一句含多个独立因果分句时按分句分别抽取。
     隐含（低置信）：A使B / A让B / A后B / A时B（仅在句子无显式因果线索时启用）。"""
     out, seen = [], set()
     sents = _causal_sentences(definition, features)
+    skip_domain = bool(_EXPLICIT_SKIP_DOMAIN.search(domain or ""))
     for i, sent in enumerate(sents):
-        m = CAUSAL_CUE_RE.search(sent)
-        if not m:
-            for f in _implicit_causes(sent, domain):
+        if skip_domain or _BOILER.search(sent) or _MATH_SYM.search(sent):
+            continue  # 公式、验证结果、知识库/公式域等非叙述句不抽因果边
+        clauses = [c.strip() for c in re.split(r"[，,；;]", sent) if c.strip()]
+        standalone = [c for c in clauses if _standalone_cue_clause(c)]
+        if len(standalone) >= 2:
+            targets = [(c, "") for c in standalone]  # 单句多因果：各自独立抽取，互不吞并
+        else:
+            targets = [(sent, sents[i - 1] if i > 0 else "")]
+        for target, prev in targets:
+            got = _extract_explicit_from_sentence(target, prev)
+            if not got:
+                if target == sent and not CAUSAL_CUE_RE.search(target):
+                    for f in _implicit_causes(target, domain):
+                        key = (f["cue"], f["evidence"])
+                        if key not in seen:
+                            seen.add(key)
+                            out.append(f)
+                continue
+            for f in got:
                 key = (f["cue"], f["evidence"])
                 if key not in seen:
                     seen.add(key)
                     out.append(f)
-            continue
-        cue = m.group(0)
-        pre = sent[:m.start()].strip(" ，,、；;：:")
-        post = sent[m.end():].strip(" ，,、；;：:")
-        prev = sents[i - 1] if i > 0 else ""
-        cause = effect = ""
-        evidence = sent
-        conf = 0.90
-        if cue == "之所以":
-            m2 = re.search(r"是因为|因为|由于|原因是", post)
-            if not m2:
-                continue
-            effect, cause = post[:m2.start()], post[m2.end():]
-        elif cue in ("因为", "由于"):
-            m2 = re.search(r"所以|因此|因而|从而|于是", post)
-            m3 = _CAUSE_SPLIT2.search(post)
-            if m2 and m2.start() > 0:
-                cause, effect = post[:m2.start()], post[m2.end():]
-            elif m3 and m3.start() > 0:
-                # 由于A，导致B
-                cause, effect = post[:m3.start()], post[m3.end():]
-            elif pre and len(pre) >= 2:
-                # B，因为A（倒装）
-                effect, cause = pre, post
-            else:
-                continue
-        elif cue in ("源于", "起源于", "归因于", "得益于", "原因是"):
-            if not pre:
-                continue
-            effect, cause = pre, post
-        else:  # 导致/致使/使得/造成/引发/引起/促使/所以/因此/因而/从而
-            if cue in _CONSEC and (len(pre) <= 4 or not pre):
-                # 「两人因此获得……」：结果句开头的短主语承接上一句
-                if not prev:
-                    continue
-                cause, effect = prev, post
-                evidence = prev + "。" + sent
-                conf = 0.85
-            else:
-                cause, effect = pre, post
-        if not cause or len(cause) < 2 or not effect or len(effect) < 2:
-            continue
-        cause, effect = _clean_clause(cause), _clean_clause(effect)
-        if len(cause) < 2 or len(effect) < 2:
-            continue
-        key = (cue, evidence)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append({"cue": cue, "cause": cause, "effect": effect,
-                    "evidence": evidence, "confidence": conf})
     return out
 
 
@@ -698,20 +808,21 @@ def relations_upsert(con, term_id, row):
 
 
 def relations_backfill(con):
-    """为尚无因果边的旧词条补齐 term_relations，返回处理条数。"""
+    """为尚无因果边的旧词条补齐 term_relations，返回实际写入的因果边条数。"""
     have = {r[0] for r in con.execute("SELECT DISTINCT src_id FROM term_relations")}
-    changed = 0
+    inserted = 0
     for r in con.execute("SELECT * FROM terms").fetchall():
         if r["id"] not in have:
             relations_upsert(con, r["id"], r)
-            changed += 1
-    if changed:
+            inserted += con.execute(
+                "SELECT count(*) FROM term_relations WHERE src_id=?", (r["id"],)).fetchone()[0]
+    if inserted:
         con.commit()
-    return changed
+    return inserted
 
 
 def relations_rebuild(con):
-    """按当前抽取规则重建全库 term_relations（抽取规则调整后使用）。"""
+    """按当前抽取规则重建全库 term_relations（抽取规则调整后使用），返回写入的因果边条数。"""
     con.execute("DELETE FROM term_relations")
     con.commit()
     return relations_backfill(con)
@@ -819,40 +930,67 @@ def links_rebuild(con):
     return con.execute("SELECT count(*) FROM term_links").fetchone()[0]
 
 
-def parse_feed(text):
-    """把粘贴文本解析为词条列表，支持 JSON 数组或「标题：定义」多行。"""
+def parse_feed(text, warnings=None):
+    """把粘贴文本解析为词条列表，支持 JSON 数组或「标题：定义」多行。
+    warnings 非空时收集无法解析/被跳过的行与非法 JSON 字段，供 feed 回显。"""
+    warn = warnings if warnings is not None else []
     raw = str(text or "").strip()
     if not raw:
         return []
     if raw.startswith("["):
         try:
             arr = json.loads(raw)
-            out = []
-            for item in arr:
-                if isinstance(item, dict) and item.get("title") and item.get("definition"):
-                    out.append({
-                        "title": str(item["title"]).strip(),
-                        "domain": str(item.get("domain") or "自定义资料").strip(),
-                        "keywords": str(item.get("keywords") or "").strip(),
-                        "aliases": ", ".join(item["aliases"]) if isinstance(item.get("aliases"), list)
-                                   else str(item.get("aliases") or "").strip(),
-                        "definition": str(item["definition"]).strip(),
-                        "features": str(item.get("features") or "").strip(),
-                        "source": str(item.get("source") or "用户导入").strip(),
-                        "version": str(item.get("version") or "").strip(),
-                        "valid_from": str(item.get("valid_from") or "").strip(),
-                        "confidence": float(item.get("confidence") or 1.0),
-                    })
-            return out
         except json.JSONDecodeError:
-            pass
+            arr = None
+        if isinstance(arr, list):
+            out = []
+            for idx, item in enumerate(arr):
+                if not isinstance(item, dict):
+                    warn.append("JSON 第 %d 条不是对象，已跳过" % (idx + 1))
+                    continue
+                title = str(item.get("title") or "").strip()
+                definition = str(item.get("definition") or "").strip()
+                if not title or not definition:
+                    warn.append("JSON 第 %d 条缺少标题或定义，已跳过" % (idx + 1))
+                    continue
+                al_raw = item.get("aliases")
+                if isinstance(al_raw, list):
+                    aliases = ", ".join(str(x).strip() for x in al_raw
+                                        if isinstance(x, (str, int, float)) and str(x).strip())
+                else:
+                    aliases = str(al_raw or "").strip()
+                c_raw = item.get("confidence")
+                try:
+                    confidence = float(c_raw) if c_raw not in (None, "") else 1.0
+                except (TypeError, ValueError):
+                    confidence = 1.0
+                    warn.append("词条「%s」的 confidence 非数值，已按 1.0 处理" % title)
+                out.append({
+                    "title": title,
+                    "domain": str(item.get("domain") or "自定义资料").strip(),
+                    "keywords": str(item.get("keywords") or "").strip(),
+                    "aliases": aliases,
+                    "definition": definition,
+                    "features": str(item.get("features") or "").strip(),
+                    "source": str(item.get("source") or "用户导入").strip(),
+                    "version": str(item.get("version") or "").strip(),
+                    "valid_from": str(item.get("valid_from") or "").strip(),
+                    "confidence": confidence,
+                })
+            return out
     out = []
-    for line in raw.splitlines():
+    for lineno, line in enumerate(raw.splitlines(), 1):
         line = line.strip().lstrip("-*• ").strip()
         if not line:
             continue
         m = re.match(r"^([^:：|]{1,60})\s*[:：|]\s*(.+)$", line)
         if not m:
+            if re.match(r"^([^:：|]+?)\s*[:：|]\s*$", line):
+                warn.append("第 %d 行定义为空，已跳过" % lineno)
+            elif re.match(r"^([^:：|]{61,})\s*[:：|]", line):
+                warn.append("第 %d 行标题超过 60 字，已跳过" % lineno)
+            else:
+                warn.append("第 %d 行无法解析（需为「标题：定义」），已跳过" % lineno)
             continue
         title, definition = m.group(1).strip(), m.group(2).strip()
         keywords = ""
@@ -902,18 +1040,32 @@ def fts_maintain(con):
     con.commit()
 
 
+def _delete_term_rows(con, tid):
+    """删除词条及其在所有派生表（FTS/facts/relations/links）中的行，避免悬挂数据。"""
+    con.execute("DELETE FROM terms WHERE id=?", (tid,))
+    con.execute("DELETE FROM terms_fts WHERE rowid=?", (tid,))
+    con.execute("DELETE FROM term_facts WHERE term_id=?", (tid,))
+    con.execute("DELETE FROM term_relations WHERE src_id=?", (tid,))
+    con.execute("DELETE FROM term_links WHERE src_id=? OR dst_id=?", (tid, tid))
+
+
 def feed(con, text, source="用户导入", atomic=False):
-    items = parse_feed(text)
+    pre_warnings = []
+    items = parse_feed(text, pre_warnings)
+    wanted_atomic = set()
     if atomic:
         expanded = []
         for it in items:
             expanded.append(it)
-            expanded.extend(_atomic_entries(it))
+            kids = _atomic_entries(it)
+            wanted_atomic.update(k["title"] for k in kids)
+            expanded.extend(kids)
         items = expanded
     added = 0
     updated = 0
+    removed = 0
     now = time.time()
-    warnings = []
+    warnings = list(pre_warnings)
     for it in items:
         it["source"] = source
         ver = str(it.get("version") or "")
@@ -940,10 +1092,10 @@ def feed(con, text, source="用户导入", atomic=False):
             if same:
                 continue  # 内容未变：跳过 UPDATE 与 FTS 重写，严格物理幂等
             con.execute(
-                "UPDATE terms SET definition=?,keywords=?,aliases=?,features=?,source=?,"
+                "UPDATE terms SET domain=?,definition=?,keywords=?,aliases=?,features=?,source=?,"
                 "version=?,valid_from=?,confidence=?,created_at=? WHERE title=?",
-                (it["definition"], it["keywords"], it["aliases"], it["features"],
-                 it["source"], ver, valid_from, conf, now, it["title"]),
+                (it["domain"], it["definition"], it["keywords"], it["aliases"],
+                 it["features"], it["source"], ver, valid_from, conf, now, it["title"]),
             )
             fts_upsert(con, old["id"], it)
             facts_upsert(con, old["id"], it)
@@ -955,24 +1107,41 @@ def feed(con, text, source="用户导入", atomic=False):
             if short:
                 warnings.append("词条「%s」含短别名 %s，易与同名实体混淆，建议仅用于精确指代"
                                 % (it["title"], "/".join(a.strip() for a in short)))
+    # atomic 重投缩短时清理不再生成的旧「主标题·事实N」子条目，并同步删除其派生行
+    if atomic and items:
+        mains = [it["title"] for it in items if ATOMIC_SUFFIX not in it["title"]]
+        for main in mains:
+            prefix = main + ATOMIC_SUFFIX
+            for r in con.execute(
+                    "SELECT id,title FROM terms WHERE substr(title,1,?)=?",
+                    (len(prefix), prefix)).fetchall():
+                if r["title"] not in wanted_atomic:
+                    _delete_term_rows(con, r["id"])
+                    removed += 1
     con.commit()
     # 纯重放更新后合并 FTS 段，保证逻辑与物理双幂等
     if updated and added == 0:
         fts_maintain(con)
-    # 词条有增改才重建关系图；纯幂等重放不触碰 term_links
-    if added or updated:
+    # 词条有增改删才重建关系图；纯幂等重放不触碰 term_links
+    if added or updated or removed:
         links_rebuild(con)
-    return {"ok": True, "added": added, "updated": updated,
-            "total": con.execute("SELECT count(*) FROM terms").fetchone()[0],
-            "warnings": warnings[:10]}
+    res = {"ok": True, "added": added, "updated": updated,
+           "total": con.execute("SELECT count(*) FROM terms").fetchone()[0],
+           "warnings": warnings[:10]}
+    if removed:
+        res["removed"] = removed
+    return res
 
 
 def score_term(q, row, bm25_bonus=0.0):
     qn = normalize(q)
+    if len(qn) == 1 and (qn in _SINGLE_STOP or not _CJK_RE.match(qn)):
+        return 0.0, ["单字虚词/非中文：拒答"]
     t = plain_norm(row["title"])
     kws = [plain_norm(k) for k in (row["keywords"] or "").replace("、", ",").split(",") if k.strip()]
     als = [plain_norm(k) for k in (_field(row, "aliases") or "").replace("、", ",").split(",") if k.strip()]
     body = plain_norm((row["features"] or "") + " " + (row["definition"] or ""))
+    nums = NUMERIC_RE.findall(qn)
     num_conflict = _numeric_conflict(qn, row)
     ver_conflict = _version_conflict(qn, row)
     ord_conflict = _ordinal_conflict(qn, row)
@@ -1023,11 +1192,13 @@ def score_term(q, row, bm25_bonus=0.0):
             s += 0.35
             reasons.append("单字命中关键词/别名")
     fb = bigrams(body)
-    if qt and len(qn) >= 4:
-        ov_count = len(qt & fb)
-        overlap = ov_count / len(qt)
-        # 长问句仅靠 1 个 bigram 重叠不足以构成特征证据（如「九章算术」只共享「九章」）
-        if overlap >= 0.25 and (ov_count >= 2 or len(qt) < 3):
+    qt_ev = _text_bigrams(qn)
+    if qt_ev and len(qn) >= 4:
+        ov_count = len(qt_ev & fb)
+        overlap = ov_count / len(qt_ev)
+        # 长问句仅靠 1 个 bigram 重叠不足以构成特征证据（如「九章算术」只共享「九章」）；
+        # 数字 bigram 已剔除，避免「水2024年」靠数字片段匹配无关正文
+        if overlap >= 0.25 and (ov_count >= 2 or len(qt_ev) < 3):
             if num_conflict or ord_conflict:
                 w = 0.25
             elif core_gap:
@@ -1042,6 +1213,10 @@ def score_term(q, row, bm25_bonus=0.0):
     if num_conflict:
         s -= 0.10
         reasons.append("问句数字与词条冲突")
+    elif nums and (qn == t or t in qn):
+        # 问句里的年份/编号确实出现在该词条中（如「甲城2024年人口多少」）：作为事实证据加分
+        s += 0.15
+        reasons.append("问句数字与词条一致")
     if ord_conflict:
         s -= 0.12
         reasons.append("中文序号冲突")
@@ -1188,9 +1363,25 @@ def _pick_fact(con, term_id, attr, qn):
     if len(rows) == 1:
         return rows[0]
     if attr == "year":
-        # 问「更早/最早」取该词条最早年份，其余取最晚年份（避免多事件条目随机取值）
+        # 多事件年份：先用问句与「该年份所在分句」的 bigram 重合选事件（首次发现/量产/建成…），
+        # 问句没有事件线索或并列时才按 更早/最早 取 min，其余取 max
+        qt = bigrams(qn)
+
+        def event_score(r):
+            sent = r["sentence"] or ""
+            vtext = r["value_text"] or ""
+            parts = [p for p in re.split(r"[，,；;]", sent) if p.strip()]
+            ctx = next((p for p in parts if vtext and vtext in p), sent)
+            cb = bigrams(plain_norm(ctx))
+            return len(qt & cb) / len(qt) if qt else 0.0
+
+        scored = [(event_score(r), r) for r in rows]
+        best = max(sc for sc, _ in scored)
+        tied = [r for sc, r in scored if abs(sc - best) < 1e-9]
+        if best > 0 and len(tied) == 1:
+            return tied[0]
         pick = min if re.search(r"早|先|初", qn) else max
-        return pick(rows, key=lambda r: r["value_num"] or 0.0)
+        return pick(tied or rows, key=lambda r: r["value_num"] or 0.0)
     qt = bigrams(qn)
 
     def key(r):
@@ -1220,7 +1411,7 @@ def _fmt_diff(attr, diff):
         return ("%g 公里" % round(diff / 1000.0, 3)) if diff >= 1000 else ("%g 米" % round(diff, 2))
     if attr == "mass":
         return ("%g 吨" % round(diff / 1000.0, 3)) if diff >= 1000 else ("%g 千克" % round(diff, 2))
-    if attr == "percent":
+    if attr in ("percent", "efficiency", "transmittance"):
         return "%g 个百分点" % round(diff, 2)
     if attr == "year":
         return "%d 年" % int(round(diff))
@@ -1229,8 +1420,13 @@ def _fmt_diff(attr, diff):
     return ("%g 兆瓦" % round(diff / 1e6, 3)) if diff >= 1e6 else ("%g 瓦" % round(diff, 2))
 
 
+SIZE_ATTRS = ("area", "depth", "height", "length", "mass")
+
+
 def try_compare(con, q):
-    """比较意图：识别 ≥2 实体 + 同属性数值 → 确定性比较；证据不足则拒答。非比较问句返回 None。"""
+    """比较意图：识别 ≥2 实体 + 同属性数值 → 确定性比较；证据不足则拒答。非比较问句返回 None。
+    ≥3 个实体时全部参与比较（按最大/最小取极值），不再静默截断为前两个。
+    拒答文案不回显具体词条标题。"""
     t0 = time.perf_counter()
     qn = plain_norm(q)
     qa = _base_norm(q)  # 属性线索用未做同音归一的文本（否则「率」会被归一成「律」）
@@ -1239,9 +1435,9 @@ def try_compare(con, q):
     ents = resolve_entities(con, q)
     if len(ents) < 2:
         return None
-    ents = ents[:2]
     ids = [e["term_id"] for e in ents]
     names = [e["row"]["title"] for e in ents]
+    n_ent = len(ents)
 
     def elapsed():
         return round((time.perf_counter() - t0) * 1000.0, 2)
@@ -1255,68 +1451,89 @@ def try_compare(con, q):
     attr = _query_attr(qa)
     if attr:
         facts = [_pick_fact(con, tid, attr, qn) for tid in ids]
-        missing = [names[i] for i, f in enumerate(facts) if f is None]
+        missing = [i for i, f in enumerate(facts) if f is None]
         if missing:
-            # 仅「更大/更小/多大」这类泛尺寸问法允许退回两者共有的其它数值属性；
-            # 明确点名「更深/更重/面积」等则如实拒答，不偷换属性。
+            # 仅「更大/更小/多大」这类泛尺寸问法允许退回共有的尺寸类其它数值属性；
+            # 明确点名「更深/更重/面积」等则如实拒答，不偷换属性；泛尺寸也不得回退到年份/百分比等。
             generic_size = attr == "area" and not re.search(r"面积|占地", qa)
             common = [a for a in _common_attrs(con, ids) if a != attr]
-            if generic_size and common:
-                attr = common[0]
-                facts = [_pick_fact(con, tid, attr, qn) for tid in ids]
+            if generic_size:
+                size_common = [a for a in common if a in SIZE_ATTRS]
+                if size_common:
+                    attr = size_common[0]
+                    facts = [_pick_fact(con, tid, attr, qn) for tid in ids]
+                else:
+                    return refuse("未收录可比较的大小数值（仅支持面积/深度/高度/长度/质量），"
+                                  "不偷换为年份等其它属性")
             else:
-                return refuse("未收录可比较的「%s」数值：缺少 %s"
-                              % (ATTR_LABELS.get(attr, attr), "、".join(missing)))
+                return refuse("未收录可比较的「%s」数值：部分条目缺少该属性"
+                              % ATTR_LABELS.get(attr, attr))
     else:
         attrs = _common_attrs(con, ids)
         if not attrs:
-            return refuse("未收录这两个条目的同属性数值，无法比较（不编造结论）")
+            return refuse("未收录这些条目的同属性数值，无法比较（不编造结论）")
         attr = attrs[0]
         facts = [_pick_fact(con, tid, attr, qn) for tid in ids]
-    fa, fb = facts[0], facts[1]
-    va, vb = float(fa["value_num"]), float(fb["value_num"])
+    vals = [float(f["value_num"]) for f in facts]
     want_min = bool(COMPARE_MIN_DIR.search(qa))
     label = ATTR_LABELS.get(attr, attr)
-    diff = abs(va - vb)
+    vmax, vmin = max(vals), min(vals)
+    diff = vmax - vmin
+    diff_text = _fmt_diff(attr, diff)
     if diff < 1e-9:
         winner = ""
         diff_text = "0"
-        reply = ("【比较 · %s】%s 与 %s 的%s均为 %s，两者相同。\n依据：\n"
-                 "- %s：%s（来源：%s）\n- %s：%s（来源：%s）") % (
-            label, names[0], names[1], label, fa["value_text"],
-            names[0], fa["sentence"], fa["source"], names[1], fb["sentence"], fb["source"])
     else:
-        winner_idx = 0 if ((va < vb) if want_min else (va > vb)) else 1
-        loser_idx = 1 - winner_idx
+        winner_idx = vals.index(vmin if want_min else vmax)
         winner = names[winner_idx]
-        verb = (ATTR_VERB_MIN if want_min else ATTR_VERB).get(attr, "大")
-        diff_text = _fmt_diff(attr, diff)
-        reply = ("【比较 · %s】%s 的%s为 %s，%s 的%s为 %s；%s 比 %s %s %s。\n依据：\n"
-                 "- %s：%s（来源：%s）\n- %s：%s（来源：%s）") % (
-            label, names[0], label, fa["value_text"], names[1], label, fb["value_text"],
-            winner, names[loser_idx], verb, diff_text,
-            names[0], fa["sentence"], fa["source"], names[1], fb["sentence"], fb["source"])
+    verb = (ATTR_VERB_MIN if want_min else ATTR_VERB).get(attr, "大")
+    if n_ent == 2:
+        fa, fb = facts[0], facts[1]
+        va, vb = vals[0], vals[1]
+        if diff < 1e-9:
+            reply = ("【比较 · %s】%s 与 %s 的%s均为 %s，两者相同。\n依据：\n"
+                     "- %s：%s（来源：%s）\n- %s：%s（来源：%s）") % (
+                label, names[0], names[1], label, fa["value_text"],
+                names[0], fa["sentence"], fa["source"], names[1], fb["sentence"], fb["source"])
+        else:
+            winner_idx = 0 if ((va < vb) if want_min else (va > vb)) else 1
+            loser_idx = 1 - winner_idx
+            reply = ("【比较 · %s】%s 的%s为 %s，%s 的%s为 %s；%s 比 %s %s %s。\n依据：\n"
+                     "- %s：%s（来源：%s）\n- %s：%s（来源：%s）") % (
+                label, names[0], label, fa["value_text"], names[1], label, fb["value_text"],
+                winner, names[loser_idx], verb, diff_text,
+                names[0], fa["sentence"], fa["source"], names[1], fb["sentence"], fb["source"])
+    else:
+        parts = "，".join("%s 的%s为 %s" % (names[i], label, facts[i]["value_text"])
+                         for i in range(n_ent))
+        if diff < 1e-9:
+            summary = "各条目%s相同" % label
+        else:
+            summary = "其中 %s %s最%s（最大与最小相差 %s）" % (winner, label, verb, diff_text)
+        basis = "\n".join("- %s：%s（来源：%s）" % (
+            names[i], facts[i]["sentence"], facts[i]["source"]) for i in range(n_ent))
+        reply = "【比较 · %s】%s；%s。\n依据：\n%s" % (label, parts, summary, basis)
     items = [{
-        "title": names[i], "value_num": float(facts[i]["value_num"]),
+        "title": names[i], "value_num": vals[i],
         "unit": facts[i]["unit"], "value_text": facts[i]["value_text"],
         "sentence": facts[i]["sentence"], "source": facts[i]["source"],
-    } for i in range(2)]
+    } for i in range(n_ent)]
     return {
         "ok": True, "refused": False, "score": 1.0,
-        "title": "%s vs %s" % (names[0], names[1]),
+        "title": ("%s vs %s" % (names[0], names[1])) if n_ent == 2 else "%s 等 %d 项" % (names[0], n_ent),
         "domain": "比较", "intent": "compare",
         "reply": reply,
-        "facts": [fa["sentence"], fb["sentence"]],
+        "facts": [f["sentence"] for f in facts],
         "compare": {
             "attr": attr, "attr_label": label, "items": items,
             "winner": winner, "diff": round(diff, 6), "diff_text": diff_text,
             "direction": "min" if want_min else "max",
         },
         "evidence": {
-            "matched_by": ["比较意图", "实体：%s | %s" % (names[0], names[1]),
+            "matched_by": ["比较意图", "实体：" + " | ".join(names),
                            "同属性数值：" + label],
-            "source": "；".join(dict.fromkeys([fa["source"], fb["source"]])),
-            "source_rank": min(_source_rank(ents[0]["row"]), _source_rank(ents[1]["row"])),
+            "source": "；".join(dict.fromkeys(f["source"] for f in facts)),
+            "source_rank": min(_source_rank(e["row"]) for e in ents),
             "keywords": "", "features": "", "fts_candidates": 0,
         },
         "alternatives": [],
@@ -1392,7 +1609,10 @@ def try_causal(con, q):
         return refuse("未收录该编号/代际对应的实体，不借用同名主体的说明，也不编造原因")
 
     best = _relation_hop(con, xid, focus)
-    if best and (not focus or best[0] >= 0.20):
+    rel_count = con.execute(
+        "SELECT count(*) FROM term_relations WHERE src_id=?", (xid,)).fetchone()[0]
+    # 长问句会稀释焦点 bigram 覆盖率；词条只有唯一一条因果边时，问句又带因果触发词，可直接采用
+    if best and (not focus or best[0] >= 0.20 or rel_count == 1):
         ov, r = best
         cause, effect = r["cause"], r["effect"]
         src = r["source"] or xrow["source"]
@@ -1468,7 +1688,7 @@ def try_causal(con, q):
             "alternatives": [],
             "elapsed_ms": elapsed(),
         }
-    return refuse("未收录「%s」的因果依据（仅收录定义/事实），不编造原因" % xtitle)
+    return refuse("未收录该词条的因果依据（仅收录定义/事实），不编造原因")
 
 
 # ---------------- P2 多跳查找（term_links BFS / 因果链 / 属性跨跳）----------------
@@ -1662,7 +1882,7 @@ def try_multihop(con, q):
             visited.add(e["to"])
             cur_id, cur_title = e["to"], nxt_title
         if not chain:
-            return refuse("未收录「%s」的原因链（仅收录定义/事实），不臆断根本原因" % xtitle)
+            return refuse("未收录该词条的原因链（仅收录定义/事实），不臆断根本原因")
         hops = len(chain)
         score = _hop_conf(hops)
         lines = ["【多跳 · 根本原因】%s ← %s（共 %d 跳，置信度 %.2f）"
@@ -1699,8 +1919,7 @@ def try_multihop(con, q):
             mpath = (_bfs_mention_path(con, a["term_id"], b["term_id"])
                      if MENTION_Q_RE.search(qb) else None)
             if not mpath:
-                return refuse("未收录「%s」到「%s」的因果链路，不臆断两者关系"
-                              % (a["row"]["title"], b["row"]["title"]))
+                return refuse("未收录两者之间的因果链路，不臆断关系（可改问「有什么关系」查看提及关联）")
             mhops = len(mpath)
             mscore = round(0.60 * (MULTIHOP_DECAY ** max(0, mhops - 1)), 3)
             mchain = [{"hop": i, "from": _term_title(con, s), "to": _term_title(con, d),
@@ -1789,8 +2008,8 @@ def try_multihop(con, q):
                 break
         frontier = nxt
     if hit is None:
-        return refuse("未在「%s」的因果邻居中找到可比较的「%s」数值，不臆断"
-                      % (xtitle, ATTR_LABELS.get(attr, attr)))
+        return refuse("未在因果邻居中找到可比较的「%s」数值，不臆断"
+                      % ATTR_LABELS.get(attr, attr))
     nodes, node = [], hit
     while node != start:
         p, edge = parents[node]
@@ -1840,6 +2059,12 @@ def ask(con, query, threshold=ACCEPT_SCORE):
                 "reason": "知识库为空，未收录该概念，不编造定义",
                 "suggest": "用 --feed 或「知识导入」添加：概念：定义", "elapsed_ms": 0.0}
     qn = normalize(q)
+    if (not qn or re.fullmatch(r"[\d\s,.\-+%]+", qn)
+            or (len(qn) == 1 and (qn in _SINGLE_STOP or not _CJK_RE.match(qn)))):
+        return {"ok": False, "refused": True, "score": 0.0,
+                "reason": "问句缺少可检索的概念词（纯数字/单字虚词/符号不构成概念查询），不编造定义",
+                "suggest": "请给出完整概念名或换一种问法",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
     cmp_res = try_compare(con, q)
     if cmp_res is not None:
         return cmp_res
@@ -1850,14 +2075,17 @@ def ask(con, query, threshold=ACCEPT_SCORE):
     if cau_res is not None:
         return cau_res
     if len(qn) == 1:
-        # 单字兜底：只从标题 / 关键词 / 别名含该字的词条中取候选，不用长定义做证据
+        # 单字兜底：只从标题 / 关键词 / 别名含该字的词条中取候选，不用长定义做证据；
+        # 标题以该字开头时只是复合词前缀（如「水」之于「水熊虫」），不算概念命中
         fts_scores = {}
         rows = []
         for r in con.execute("SELECT * FROM terms").fetchall():
             d = dict(r)
             kws = [plain_norm(k) for k in (d["keywords"] or "").replace("、", ",").split(",") if k.strip()]
             als = [plain_norm(k) for k in (_field(d, "aliases") or "").replace("、", ",").split(",") if k.strip()]
-            if qn in plain_norm(d["title"]) or qn in kws or qn in als:
+            tn = plain_norm(d["title"])
+            if (qn == tn or qn in kws or qn in als
+                    or (qn in tn and not tn.startswith(qn))):
                 rows.append(d)
         if not rows:
             return {"ok": False, "refused": True, "score": 0.0,
@@ -1927,6 +2155,9 @@ def audit_ast(tree):
     for node in ast.walk(tree):
         if not isinstance(node, ALLOWED_NODES):
             return False, "禁止语法节点: " + type(node).__name__
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, int) and not isinstance(node.value, bool) and abs(node.value) > 1000000:
+                return False, "整数字面量过大"
         if isinstance(node, ast.Call):
             if not isinstance(node.func, ast.Name) or node.func.id not in ALLOWED_CALLS:
                 return False, "禁止函数调用（仅白名单内建函数）"
@@ -1935,9 +2166,22 @@ def audit_ast(tree):
                     if isinstance(a, ast.Constant) and isinstance(a.value, int) and abs(a.value) > 10000:
                         return False, "range 上限超过 10000"
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
-            if isinstance(node.right, ast.Constant) and isinstance(node.right.value, (int, float)):
-                if abs(node.right.value) > 100:
-                    return False, "指数过大"
+            if not (isinstance(node.right, ast.Constant)
+                    and isinstance(node.right.value, (int, float))
+                    and abs(node.right.value) <= 100):
+                return False, "指数必须为不超过 100 的常量"
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+            seq_nodes = (ast.List, ast.Tuple, ast.Set, ast.Dict)
+            def is_seq(n):
+                return isinstance(n, seq_nodes) or (
+                    isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)))
+            for seq, other in ((node.left, node.right), (node.right, node.left)):
+                if is_seq(seq):
+                    if not (isinstance(other, ast.Constant)
+                            and isinstance(other.value, (int, float))
+                            and not isinstance(other.value, bool)
+                            and abs(other.value) <= 10000):
+                        return False, "序列乘法规模过大（乘数须为不超过 10000 的常量）"
     return True, "ast_safe"
 
 
@@ -2086,9 +2330,12 @@ def make_handler(con, token):
             if n <= 0:
                 return {}
             try:
-                return json.loads(self.rfile.read(n).decode("utf-8"))
+                obj = json.loads(self.rfile.read(n).decode("utf-8"))
             except Exception:
-                return {}
+                raise ValueError("invalid json")
+            if not isinstance(obj, dict):
+                raise ValueError("json body must be an object")
+            return obj
 
         def _do_GET(self):
             p = urllib.parse.urlparse(self.path).path
@@ -2111,7 +2358,10 @@ def make_handler(con, token):
             p = urllib.parse.urlparse(self.path).path
             if not self._auth():
                 return self._send(401, {"ok": False, "error": "UNAUTHORIZED"})
-            body = self._body()
+            try:
+                body = self._body()
+            except ValueError as e:
+                return self._send(400, {"ok": False, "error": str(e)})
             if p == "/api/ask":
                 return self._send(200, ask(con, body.get("text", "")))
             if p == "/api/feed":
@@ -2124,14 +2374,30 @@ def make_handler(con, token):
                 auto = 0
                 if body.get("auto_add"):
                     title = normalize(q) or q[:30]
-                    con.execute("DELETE FROM terms WHERE title=?", (title,))
-                    cur = con.execute(
-                        "INSERT INTO terms(title,domain,keywords,aliases,definition,features,source,created_at)"
-                        " VALUES (?,?,?,?,?,?,?,?)",
-                        (title, "反馈补充", "", q, d, d, "拒答反馈", time.time()),
-                    )
-                    fts_upsert(con, cur.lastrowid, {"title": title, "keywords": "", "aliases": q,
-                                                   "definition": d, "features": d})
+                    item = {"title": title, "domain": "反馈补充", "keywords": "", "aliases": q,
+                            "definition": d, "features": d, "source": "拒答反馈",
+                            "version": "", "valid_from": "", "confidence": 1.0}
+                    old = con.execute("SELECT id FROM terms WHERE title=?", (title,)).fetchone()
+                    if old:
+                        # 覆盖写入：保留原 id，同一事务重建 FTS/事实/因果边，避免悬挂行
+                        con.execute(
+                            "UPDATE terms SET domain=?,keywords=?,aliases=?,definition=?,features=?,"
+                            "source=?,version='',valid_from='',confidence=1.0,created_at=? WHERE id=?",
+                            ("反馈补充", "", q, d, d, "拒答反馈", time.time(), old["id"]),
+                        )
+                        tid = old["id"]
+                    else:
+                        cur = con.execute(
+                            "INSERT INTO terms(title,domain,keywords,aliases,definition,features,"
+                            "source,version,valid_from,confidence,created_at)"
+                            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            (title, "反馈补充", "", q, d, d, "拒答反馈", "", "", 1.0, time.time()),
+                        )
+                        tid = cur.lastrowid
+                    fts_upsert(con, tid, item)
+                    facts_upsert(con, tid, item)
+                    relations_upsert(con, tid, item)
+                    links_rebuild(con)
                     auto = 1
                 con.execute("INSERT INTO feedback(query,definition,auto_added,created_at) VALUES (?,?,?,?)",
                             (q, d, auto, time.time()))
@@ -2331,8 +2597,9 @@ def main():
     db_path = pathlib.Path(args.db) if args.db else DB_PATH
     con = init_db(db_path)
     if args.clear:
-        con.execute("DELETE FROM terms"); con.execute("DELETE FROM terms_fts")
-        con.execute("DELETE FROM feedback"); con.commit()
+        for tbl in ("terms", "terms_fts", "term_facts", "term_relations", "term_links", "feedback"):
+            con.execute("DELETE FROM " + tbl)
+        con.commit()
         print("已清空知识库")
     if args.feed or args.feed_file:
         txt = args.feed or pathlib.Path(args.feed_file).read_text(encoding="utf-8")
