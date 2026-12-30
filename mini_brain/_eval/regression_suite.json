@@ -26,6 +26,11 @@
   "pass": 74,
   "fail": []
  },
+ "causal": {
+  "total": 7,
+  "pass": 7,
+  "fail": []
+ },
  "idempotency": {
   "terms": [
    367,

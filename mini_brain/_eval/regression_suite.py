@@ -44,6 +44,16 @@ AMBIGUOUS_REFUSE = [
     "北斗二号是什么",
     "蛟龙一号是什么",
 ]
+# 因果解释用例：(问句, 是否应拒答, 期望 intent, 回复须含关键词)
+CAUSAL_CASES = [
+    ("镰状细胞贫血为什么红细胞会变成镰刀状", False, "causal", "脱氧"),
+    ("幽门螺杆菌为什么不会被胃酸杀死", False, "causal", "尿素酶"),
+    ("胰岛素为什么会导致糖尿病", False, "causal", "缺乏"),
+    ("布隆过滤器为什么不会漏报", False, "causal", "误报"),
+    ("形状记忆合金为什么能恢复原状", False, "causal", "奥氏体"),
+    ("石墨烯为什么透明", True, "causal", ""),
+    ("镰状细胞贫血二号为什么红细胞会变成镰刀状", True, "causal", ""),
+]
 
 
 def ensure_web_db():
@@ -88,6 +98,19 @@ def run(con):
             hit_fail.append({"group": "variant", "q": q, "score": r["score"],
                              "title": r.get("title"), "expect": expect})
 
+    # 因果解释：显式因果边关键词、退化原文事实、无依据拒答、编号冲突拒答
+    causal_fail = []
+    for q, should_refuse, intent, kw in CAUSAL_CASES:
+        r = mini_brain.ask(con, q)
+        ok = (bool(r.get("refused")) == should_refuse) and r.get("intent") == intent
+        if should_refuse:
+            ok = ok and "top_candidate" not in r and "title" not in r
+        else:
+            ok = ok and kw in (r.get("reply") or "")
+        if not ok:
+            causal_fail.append({"q": q, "refused": r.get("refused"), "intent": r.get("intent"),
+                                "score": r.get("score"), "title": r.get("title")})
+
     # 物理幂等：重复投喂一批联网词条后 FTS 段不应膨胀
     n0 = con.execute("SELECT count(*) FROM terms").fetchone()[0]
     f0 = fts_bytes(con)
@@ -103,6 +126,8 @@ def run(con):
                 "pass": len(exp.REGRESSION_QUERIES) + len(exp.NEW_QUERIES)
                         + len(exp.VARIANT_QUERIES) - len(hit_fail),
                 "fail": hit_fail},
+        "causal": {"total": len(CAUSAL_CASES), "pass": len(CAUSAL_CASES) - len(causal_fail),
+                   "fail": causal_fail},
         "idempotency": {"terms": [n0, n1], "fts_bytes": [f0, f1],
                         "ok": n0 == n1 and f1 <= f0},
     }
@@ -116,15 +141,19 @@ def main():
     con = mini_brain.init_db(pathlib.Path(args.db)) if args.db else ensure_web_db()
     res = run(con)
     con.close()
-    print("拒答护栏 %d/%d，命中回归 %d/%d，幂等 %s" % (
+    print("拒答护栏 %d/%d，命中回归 %d/%d，因果解释 %d/%d，幂等 %s" % (
         res["guard"]["pass"], res["guard"]["total"],
         res["hit"]["pass"], res["hit"]["total"],
+        res["causal"]["pass"], res["causal"]["total"],
         "OK" if res["idempotency"]["ok"] else "FAIL"))
     for x in res["guard"]["fail"]:
         print("  [GUARD FAIL] %-44s score=%.3f -> %s" % (x["q"], x["score"], x["title"]))
     for x in res["hit"]["fail"]:
         print("  [HIT FAIL] %-10s %-44s score=%.3f -> %s" % (
             x["group"], x["q"], x["score"], x.get("title")))
+    for x in res["causal"]["fail"]:
+        print("  [CAUSAL FAIL] %-44s refused=%s intent=%s score=%.3f -> %s" % (
+            x["q"], x["refused"], x["intent"], x["score"], x.get("title")))
     print("幂等明细:", res["idempotency"])
     if args.json:
         pathlib.Path(args.json).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")

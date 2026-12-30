@@ -289,6 +289,19 @@ def init_db(path):
         );
         CREATE INDEX IF NOT EXISTS idx_facts_term ON term_facts(term_id);
         CREATE INDEX IF NOT EXISTS idx_facts_attr ON term_facts(attr);
+        CREATE TABLE IF NOT EXISTS term_relations(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            src_id INTEGER NOT NULL,
+            rel TEXT NOT NULL DEFAULT 'causal',
+            cue TEXT NOT NULL DEFAULT '',
+            cause TEXT NOT NULL DEFAULT '',
+            effect TEXT NOT NULL DEFAULT '',
+            evidence TEXT NOT NULL DEFAULT '',
+            confidence REAL NOT NULL DEFAULT 0.9,
+            source TEXT NOT NULL DEFAULT '',
+            UNIQUE(src_id, cue, evidence)
+        );
+        CREATE INDEX IF NOT EXISTS idx_rel_src ON term_relations(src_id);
     """)
     # 旧库迁移：补 aliases 列，并从 trigram external-content 表平滑迁移到预切 bigram 独立表
     cols = {r["name"] for r in con.execute("PRAGMA table_info(terms)")}
@@ -318,6 +331,10 @@ def init_db(path):
     if (con.execute("SELECT 1 FROM terms LIMIT 1").fetchone()
             and not con.execute("SELECT 1 FROM term_facts LIMIT 1").fetchone()):
         facts_backfill(con)
+    # 旧库首次升级：补齐 term_relations 显式因果边（找不到明确原因/结果就留空，不猜）
+    if (con.execute("SELECT 1 FROM terms LIMIT 1").fetchone()
+            and not con.execute("SELECT 1 FROM term_relations LIMIT 1").fetchone()):
+        relations_backfill(con)
     con.commit()
     return con
 
@@ -481,6 +498,134 @@ def facts_rebuild(con):
     return facts_backfill(con)
 
 
+# ---------------- P1 因果边抽取（term_relations）----------------
+# 显式因果触发词：只认带明确原因/结果连接的句式，找不到明确两侧就不记，避免把普通陈述当因果
+CAUSAL_CUE_RE = re.compile(
+    r"之所以|因为|由于|导致|致使|使得|造成|引发|引起|促使|所以|因此|因而|从而|"
+    r"源于|起源于|归因于|得益于|原因是")
+# 因果问句触发词：为什么/为何/原因… 以及「什么导致X」「由什么引起」
+CAUSAL_Q_RE = re.compile(
+    r"为什么|为何|为啥|何以|怎么会|怎会|凭什么|原因|缘何|因何|"
+    r"什么导致|什么引起|由什么(?:导致|引起|造成)|(?:导致|引起|造成)了?什么")
+# 分句开头常见连接词，展示前清掉（不改动 evidence 原句）
+_CLAUSE_LEAD = re.compile(
+    r"^(?:特征是|特点是|表现为|其中|因此|所以|因而|从而|于是|同时|并且|并|且|而|但|"
+    r"这使得|这让|这|由于|因为|可以|能够|会|就|将|便|才|也|都|还|又)+")
+_CAUSE_SPLIT2 = re.compile(r"导致|致使|使得|造成|引发|引起|促使")
+_CONSEC = ("所以", "因此", "因而", "从而")
+
+
+def _clean_clause(s):
+    s = str(s or "").strip(" ，,、；;：:。")
+    s = _CLAUSE_LEAD.sub("", s).strip(" ，,、；;：:")
+    return re.sub(r"(?:会|将|可|能|就|便|才|要)+$", "", s)[:120]
+
+
+def _causal_sentences(definition, features):
+    out = []
+    for part in (features, definition):
+        for sent in re.split(r"[。；;！!\n]+", str(part or "")):
+            sent = sent.strip().strip('"“”')
+            if len(sent) >= 6:
+                out.append(sent)
+    return out
+
+
+def extract_causes(definition, features):
+    """从定义/特征句抽取显式因果边（原因 -> 结果），并保留原句作为证据。
+    支持：之所以A是因为B / 因为A所以B / B因为A / 由于A导致B / A导致B / A源于B / 句首因此承接上句。
+    """
+    out, seen = [], set()
+    sents = _causal_sentences(definition, features)
+    for i, sent in enumerate(sents):
+        m = CAUSAL_CUE_RE.search(sent)
+        if not m:
+            continue
+        cue = m.group(0)
+        pre = sent[:m.start()].strip(" ，,、；;：:")
+        post = sent[m.end():].strip(" ，,、；;：:")
+        prev = sents[i - 1] if i > 0 else ""
+        cause = effect = ""
+        evidence = sent
+        conf = 0.90
+        if cue == "之所以":
+            m2 = re.search(r"是因为|因为|由于|原因是", post)
+            if not m2:
+                continue
+            effect, cause = post[:m2.start()], post[m2.end():]
+        elif cue in ("因为", "由于"):
+            m2 = re.search(r"所以|因此|因而|从而|于是", post)
+            m3 = _CAUSE_SPLIT2.search(post)
+            if m2 and m2.start() > 0:
+                cause, effect = post[:m2.start()], post[m2.end():]
+            elif m3 and m3.start() > 0:
+                # 由于A，导致B
+                cause, effect = post[:m3.start()], post[m3.end():]
+            elif pre and len(pre) >= 2:
+                # B，因为A（倒装）
+                effect, cause = pre, post
+            else:
+                continue
+        elif cue in ("源于", "起源于", "归因于", "得益于", "原因是"):
+            if not pre:
+                continue
+            effect, cause = pre, post
+        else:  # 导致/致使/使得/造成/引发/引起/促使/所以/因此/因而/从而
+            if cue in _CONSEC and (len(pre) <= 4 or not pre):
+                # 「两人因此获得……」：结果句开头的短主语承接上一句
+                if not prev:
+                    continue
+                cause, effect = prev, post
+                evidence = prev + "。" + sent
+                conf = 0.85
+            else:
+                cause, effect = pre, post
+        if not cause or len(cause) < 2 or not effect or len(effect) < 2:
+            continue
+        cause, effect = _clean_clause(cause), _clean_clause(effect)
+        if len(cause) < 2 or len(effect) < 2:
+            continue
+        key = (cue, evidence)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"cue": cue, "cause": cause, "effect": effect,
+                    "evidence": evidence, "confidence": conf})
+    return out
+
+
+def relations_upsert(con, term_id, row):
+    """重建单个词条的因果边（与 terms 同事务）。"""
+    con.execute("DELETE FROM term_relations WHERE src_id=?", (term_id,))
+    src = str(_field(row, "source") or "")
+    for f in extract_causes(_field(row, "definition"), _field(row, "features")):
+        con.execute(
+            "INSERT OR IGNORE INTO term_relations"
+            "(src_id,rel,cue,cause,effect,evidence,confidence,source) VALUES (?,?,?,?,?,?,?,?)",
+            (term_id, "causal", f["cue"], f["cause"], f["effect"], f["evidence"], f["confidence"], src),
+        )
+
+
+def relations_backfill(con):
+    """为尚无因果边的旧词条补齐 term_relations，返回处理条数。"""
+    have = {r[0] for r in con.execute("SELECT DISTINCT src_id FROM term_relations")}
+    changed = 0
+    for r in con.execute("SELECT * FROM terms").fetchall():
+        if r["id"] not in have:
+            relations_upsert(con, r["id"], r)
+            changed += 1
+    if changed:
+        con.commit()
+    return changed
+
+
+def relations_rebuild(con):
+    """按当前抽取规则重建全库 term_relations（抽取规则调整后使用）。"""
+    con.execute("DELETE FROM term_relations")
+    con.commit()
+    return relations_backfill(con)
+
+
 def parse_feed(text):
     """把粘贴文本解析为词条列表，支持 JSON 数组或「标题：定义」多行。"""
     raw = str(text or "").strip()
@@ -590,6 +735,7 @@ def feed(con, text, source="用户导入", atomic=False):
             )
             fts_upsert(con, cur.lastrowid, it)
             facts_upsert(con, cur.lastrowid, it)
+            relations_upsert(con, cur.lastrowid, it)
             added += 1
         except sqlite3.IntegrityError:
             old = con.execute("SELECT * FROM terms WHERE title=?", (it["title"],)).fetchone()
@@ -608,6 +754,7 @@ def feed(con, text, source="用户导入", atomic=False):
             )
             fts_upsert(con, old["id"], it)
             facts_upsert(con, old["id"], it)
+            relations_upsert(con, old["id"], it)
             updated += 1
         if ATOMIC_SUFFIX not in it["title"]:
             short = [a for a in (it["aliases"] or "").replace("、", ",").split(",")
@@ -961,6 +1108,153 @@ def try_compare(con, q):
     }
 
 
+# ---------------- P1 因果解释（term_relations）----------------
+def _causal_facts(row):
+    """词条自身可用于回答「为什么」的原文句：features 优先，其次 definition。"""
+    out = []
+    for part in (_field(row, "features"), _field(row, "definition")):
+        out.extend(_split_sentences(part))
+    return list(dict.fromkeys(out))
+
+
+# 因果触发词优先级：机理型（导致/源于…）> 解释型（之所以/因为）> 承接型（因此/所以）
+_CUE_PRIORITY = {
+    "导致": 3, "致使": 3, "使得": 3, "造成": 3, "引发": 3, "引起": 3, "促使": 3,
+    "源于": 3, "起源于": 3, "归因于": 3, "得益于": 3, "原因是": 3,
+    "之所以": 2, "因为": 2, "由于": 2,
+    "所以": 1, "因此": 1, "因而": 1, "从而": 1,
+}
+
+
+def _relation_hop(con, term_id, focus):
+    """取某词条最贴合问题焦点的一条因果边，返回 (重合度, row) 或 None。
+    问题没有焦点词（如只问「X 为什么」）时按触发词优先级取，避免选中承接上句的获奖类句子。"""
+    rows = [dict(r) for r in con.execute(
+        "SELECT * FROM term_relations WHERE src_id=? ORDER BY confidence DESC, id", (term_id,))]
+    best = None
+    for r in rows:
+        rb = bigrams(plain_norm(r["effect"] + "。" + r["evidence"]))
+        ov = len(focus & rb) / len(focus) if focus else 0.0
+        prio = _CUE_PRIORITY.get(r["cue"], 0)
+        key = (round(ov, 4), prio, r["confidence"]) if focus else (prio, r["confidence"], 0.0)
+        if best is None or key > best[2]:
+            best = (ov, r, key)
+    return (best[0], best[1]) if best else None
+
+
+def try_causal(con, q):
+    """因果解释：识别「为什么/为何/原因…」→ 定位主体词条 → 取因果边（最多 2 跳，逐跳 0.9 衰减）。
+    词条没有显式因果边时，仅在存在高相关原文事实句时退化回答并明确标注「未标注因果」；否则拒答。
+    非因果问句返回 None，交回原链路。"""
+    t0 = time.perf_counter()
+    qa = _base_norm(q)
+    if not CAUSAL_Q_RE.search(qa):
+        return None
+    ents = resolve_entities(con, q)
+    if not ents:
+        return None
+    ent = ents[0]
+    xrow, xid = ent["row"], ent["term_id"]
+    xtitle = xrow["title"]
+    xt = plain_norm(xtitle)
+    qpn = plain_norm(q)
+    qn = normalize(q)  # 去掉「为什么/怎么」等停用词后再取焦点
+    focus = bigrams(qn.replace(xt, "")) if xt and xt in qn else bigrams(qn)
+
+    def elapsed():
+        return round((time.perf_counter() - t0) * 1000.0, 2)
+
+    def refuse(reason):
+        return {"ok": False, "refused": True, "score": 0.28, "intent": "causal",
+                "reason": reason,
+                "suggest": "补充该词条的因果说明（原因句，如「A 导致 B」）后可再解释",
+                "elapsed_ms": elapsed()}
+
+    # 编号/代际冲突（「X二号为什么…」「X2030为什么…」）不借用同名主体的因果，直接拒答
+    if (_residue_conflict(qpn, xt) or _ordinal_suffix_conflict(qpn, xrow)
+            or _suffix_number_conflict(qpn, xrow, xt)):
+        return refuse("未收录该编号/代际对应的实体，不借用同名主体的说明，也不编造原因")
+
+    best = _relation_hop(con, xid, focus)
+    if best and (not focus or best[0] >= 0.20):
+        ov, r = best
+        cause, effect = r["cause"], r["effect"]
+        src = r["source"] or xrow["source"]
+        reply = ("【因果 · %s】原因：%s\n结果：%s\n依据：%s（来源：%s）\n置信度：%.2f"
+                 % (xtitle, cause, effect, r["evidence"], src, r["confidence"]))
+        trace = [{"hop": 1, "entity": xtitle, "cue": r["cue"], "cause": cause,
+                  "effect": effect, "evidence": r["evidence"], "source": src,
+                  "confidence": r["confidence"]}]
+        # 第二跳：原因分句提到另一已收录词条 → 取该词条自身的因果边，置信度乘 0.9 衰减
+        for e in resolve_entities(con, cause):
+            if e["term_id"] == xid:
+                continue
+            b2 = _relation_hop(con, e["term_id"], bigrams(plain_norm(cause)))
+            if not b2:
+                continue
+            r2 = b2[1]
+            # 第二跳必须确实是在解释该词条本身（该词出现在自己的结果句/证据句里）
+            if plain_norm(e["row"]["title"]) not in plain_norm(r2["effect"] + "。" + r2["evidence"]):
+                continue
+            c2 = round(r["confidence"] * 0.9, 3)
+            src2 = r2["source"] or e["row"]["source"]
+            reply += ("\n更深一层（%s）：原因：%s\n依据：%s（来源：%s）\n置信度：%.2f"
+                      % (e["row"]["title"], r2["cause"], r2["evidence"], src2, c2))
+            trace.append({"hop": 2, "entity": e["row"]["title"], "cue": r2["cue"],
+                          "cause": r2["cause"], "effect": r2["effect"],
+                          "evidence": r2["evidence"], "source": src2, "confidence": c2})
+            break
+        return {
+            "ok": True, "refused": False, "score": 0.95,
+            "title": xtitle, "domain": xrow["domain"], "intent": "causal",
+            "reply": reply,
+            "facts": [r["evidence"]] + ([trace[-1]["evidence"]] if len(trace) > 1 else []),
+            "causal": {"explicit": True, "confidence": r["confidence"],
+                       "cause": cause, "effect": effect, "cue": r["cue"], "trace": trace},
+            "evidence": {
+                "matched_by": ["因果意图", "主体：" + xtitle, "显式因果边：" + r["cue"]],
+                "source": src, "source_rank": _source_rank(xrow),
+                "version": _field(xrow, "version"), "valid_from": _field(xrow, "valid_from"),
+                "keywords": xrow["keywords"], "features": xrow["features"], "fts_candidates": 0,
+            },
+            "alternatives": [],
+            "elapsed_ms": elapsed(),
+        }
+
+    # 没有显式因果边：只在原文里有与问题焦点高度重合的句子时，退化回答并明确标注未标注因果
+    cands = []
+    for sent in _causal_facts(xrow):
+        sb = bigrams(plain_norm(sent))
+        ov = len(focus & sb) / len(focus) if focus else 0.0
+        cands.append((ov, sent))
+    cands.sort(key=lambda x: -x[0])
+    if focus and cands and cands[0][0] >= 0.5:
+        sent = cands[0][1]
+        src = xrow["source"]
+        return {
+            "ok": True, "refused": False, "score": 0.60,
+            "title": xtitle, "domain": xrow["domain"], "intent": "causal",
+            "reply": ("【因果 · %s】库中未收录该词条的显式因果说明，以下为与问题最相关的原文事实"
+                      "（不据此断言因果）：\n%s（来源：%s）\n置信度：0.60"
+                      % (xtitle, sent, src)),
+            "facts": [sent],
+            "causal": {"explicit": False, "confidence": 0.6, "cause": "", "effect": sent,
+                       "cue": "", "trace": [{"hop": 1, "entity": xtitle, "cue": "",
+                                             "cause": "", "effect": sent,
+                                             "evidence": sent, "source": src,
+                                             "confidence": 0.6}]},
+            "evidence": {
+                "matched_by": ["因果意图", "主体：" + xtitle, "无显式因果边：退化到相关原文事实"],
+                "source": src, "source_rank": _source_rank(xrow),
+                "version": _field(xrow, "version"), "valid_from": _field(xrow, "valid_from"),
+                "keywords": xrow["keywords"], "features": xrow["features"], "fts_candidates": 0,
+            },
+            "alternatives": [],
+            "elapsed_ms": elapsed(),
+        }
+    return refuse("未收录「%s」的因果依据（仅收录定义/事实），不编造原因" % xtitle)
+
+
 def ask(con, query, threshold=ACCEPT_SCORE):
     t0 = time.perf_counter()
     q = str(query or "").strip()
@@ -972,6 +1266,9 @@ def ask(con, query, threshold=ACCEPT_SCORE):
     cmp_res = try_compare(con, q)
     if cmp_res is not None:
         return cmp_res
+    cau_res = try_causal(con, q)
+    if cau_res is not None:
+        return cau_res
     if len(qn) == 1:
         # 单字兜底：只从标题 / 关键词 / 别名含该字的词条中取候选，不用长定义做证据
         fts_scores = {}
@@ -1377,6 +1674,29 @@ def selftest():
         assert r_cmp3["refused"] and r_cmp3["intent"] == "compare", r_cmp3
         assert ask(con, "水是什么")["intent"] != "compare"
         print("比较执行器: OK | %s | 拒答缺属性: OK" % r_cmp["reply"].splitlines()[0])
+        # P1：因果解释（显式因果边、两跳衰减、无依据拒答、退化原文事实）
+        feed(con, "丙素：虚构激素。特征是丙素不足会导致乙酶活性下降。\n"
+                  "乙酶：虚构酶。特征是乙酶活性下降源于丙基因突变。\n"
+                  "甲病：虚构疾病。特征是乙酶活性下降会导致甲病发作。\n"
+                  "丁炉：虚构装置。特征是丁炉加热到相变温度后自动恢复原状。\n")
+        n_rel = con.execute("SELECT count(*) FROM term_relations").fetchone()[0]
+        assert n_rel >= 3, "应抽取到因果边"
+        r_cau = ask(con, "甲病为什么会发作")
+        assert r_cau["intent"] == "causal" and not r_cau["refused"], r_cau
+        assert "乙酶活性下降" in r_cau["reply"], r_cau["reply"]
+        tr = r_cau["causal"]["trace"]
+        assert len(tr) == 2 and tr[1]["entity"] == "乙酶", tr
+        assert tr[1]["confidence"] < tr[0]["confidence"], tr
+        assert "丙基因突变" in r_cau["reply"], r_cau["reply"]
+        r_cau2 = ask(con, "番茄为什么是甜的")
+        assert r_cau2["refused"] and r_cau2["intent"] == "causal", r_cau2
+        r_cau3 = ask(con, "丁炉为什么能恢复原状")
+        assert (not r_cau3["refused"]) and r_cau3["intent"] == "causal", r_cau3
+        assert r_cau3["causal"]["explicit"] is False and "恢复原状" in r_cau3["reply"], r_cau3
+        r_cau4 = ask(con, "甲病二号为什么会发作")
+        assert r_cau4["refused"] and r_cau4["intent"] == "causal", r_cau4
+        print("因果解释: OK | 一跳因=%s | 二跳因=%s(%.2f->%.2f) | 无依据拒答 | 退化原文事实"
+              % (r_cau["causal"]["cause"], tr[1]["cause"], tr[0]["confidence"], tr[1]["confidence"]))
         print("沙盒正面用例:", run_sandbox("total = 0\nfor i in range(1, 11):\n    total += i\nprint(total)\n", "total"))
         print("沙盒拦截用例:", run_sandbox("import os\nos.system('echo hi')"))
         con.close()
