@@ -17,6 +17,7 @@
 import argparse
 import ast
 import builtins
+import array
 import difflib
 import hmac
 import html as html_lib
@@ -40,6 +41,7 @@ DATA = BASE / "data"
 DB_PATH = DATA / "mini_brain.sqlite3"
 BUILTIN_PATH = DATA / "builtin_kb.sqlite3"
 SEMANTIC_PATH = DATA / "semantic_kb.sqlite3"
+VECTOR_PATH = DATA / "vector_kb.sqlite3"
 TOKEN_PATH = DATA / "token.txt"
 CAUSAL_SEED_PATH = BASE / "causal_seeds.json"
 ACCEPT_SCORE = 0.42
@@ -2596,8 +2598,8 @@ def _builtin_residue_conflict(qn, bres):
     return False
 
 
-def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None):
-    """单次问答：内置精确计算 → 用户库（检索/比较/因果/多跳）→ 语义泛化（同义/拼音/共现）
+def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None):
+    """单次问答：内置精确计算 → 用户库（检索/比较/因果/多跳）→ 语义泛化（同义/拼音/共现/向量）
     → 内置只读知识库回退。"""
     t0 = time.perf_counter()
     q = str(query or "").strip()
@@ -2626,6 +2628,11 @@ def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None):
                          allow_grounded=False, allow_related=not res.get("ok"))
     if sres is not None:
         return sres
+    # 向量语义回退：词法只给到弱间接命中（或未命中）时，用句向量相似度找描述式问法对应词条
+    vres = _try_vector(con, q, qn, threshold, t0, vector)
+    if vres is not None and (not res.get("ok") or not _is_direct_hit(res)
+                             or float(vres.get("score", 0.0)) >= float(res.get("score", 0.0)) + 0.10):
+        return vres
     if builtin is None:
         return res
 
@@ -2647,9 +2654,12 @@ def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None):
         if _builtin_residue_conflict(qn, r):
             return False
         # 内置百科/成语/诗词/典籍/教程只用于释义类问法：事实追问（谁发明/哪一年/为什么…）
-        # 未明确问定义时不拿百科定义硬答
+        # 未明确问定义时不拿百科定义硬答；向量语义结果即使带着 preset 的「标题精确匹配」理由，
+        # 也不得绕过该门控（它不是用户问句直接点名的标题）
+        is_vector = (r.get("semantic") or {}).get("type") == "vector"
         if (_BUILTIN_CORPUS_RE.search(bdom) and _FACT_ASK_RE.search(q)
-                and not _DEF_ASK_RE.search(q) and "标题精确匹配" not in matched):
+                and not _DEF_ASK_RE.search(q)
+                and (is_vector or "标题精确匹配" not in matched)):
             return False
         return True
 
@@ -2672,6 +2682,13 @@ def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None):
                 return _as_builtin(bsem)
         elif not exact_builtin:
             return _as_builtin(bsem)
+    # 内置库的向量语义回退：只在现有内置结果缺失或仅为弱间接命中时接管
+    bvec = _try_vector(builtin, q, qn, threshold, t0, vector)
+    if bvec is not None and _builtin_pass(bvec):
+        if not b_ok or (not _is_direct_hit(bres)
+                        and float(bvec.get("score", 0.0)) >= float(bres.get("score", 0.0)) + 0.08):
+            if not (res.get("ok") and _is_direct_hit(res)):
+                return _as_builtin(bvec)
     if b_ok:
         if res.get("ok"):
             # 主库只靠正文间接命中：若内置库有直接标题命中且置信度明显更高，改用内置库
@@ -3073,6 +3090,283 @@ def _try_semantic(con, q, qn, threshold, t0, sem, allow_ops=True, full_scan=True
     return None
 
 
+
+# ---------------- 向量语义层（离线 PPMI-SVD 词向量 + 标题/定义句向量，只读参考库） ----------------
+# 运行期零第三方依赖：只从 data/vector_kb.sqlite3 查词表/句向量（int8）并做纯 Python 点积。
+# 切词规则必须与 build_vector_kb.py 完全一致（_VEC_STOP / _VEC_STOP_CHARS / _vec_tokenize）。
+_VEC_STOP = set(STOP_PHRASES) | set("""
+的 了 是 在 有 和 与 及 或 而 就 也 都 很 更 不 会 能 可 要 把 被 让 使 对 从 到 向 于 之 其
+这 那 哪 每 各 些 我 你 他 她 它 我们 你们 他们 这个 那个 这些 那些 一种 一类 一个 一些
+一样 什么 怎么 怎样 如何 为什么 为何 哪些 哪个 多少 几 种 个 只 条 件 位 名 项 次 回
+用来 用于 可以 能够 以及 等等 因为 所以 但是 如果 就是 不是 使用 产生 发生 主要 非常
+可能 或者 就像 作用 功能 方法 方式 过程 现象 变化 时候 东西 事情 地方 进行 通过 由于
+作为 具有 包括 属于 成为 称为 简称 又称 意思 定义 概念 有时 有的 某些 各种 多个 很多
+许多 通常 往往 好像 例如 比如 还有 而且 并且 只是 只有 需要 必须 应该 表示 是指 叫做
+之一 部分 方面 情况 条件 结果 原因 基础 基本 一般 不同 相同 有关 相关 关系 之间 且 则
+乃 亦 一样 不同 通常 属于 称为 叫作 称作 所谓 我们 它们 其中 其他 另外 此外 同时 自己 进行
+""".split())
+_VEC_STOP_CHARS = set("的了是在有和与及或而就也都把被让使对从到向于之其这那哪每各些我你他她它们"
+                      "吗呢吧啊呀哦嗯么什啥咋怎谁很更将会以为所着过又再还只才已并等个种该此"
+                      "上中下里内外前后时能可要给用来去做到进成如不行呈现")
+_VEC_WHY_RE = re.compile(r"为什么|为何|为啥|原因|原理|怎么(?:形成|产生|来的|回事)|如何(?:形成|产生)")
+_VEC_CMP_RE = re.compile(r"区别|差异|不同点|相比|比较|哪个更|哪一个更|还是|和.{1,8}有什么")
+
+
+def _vec_build_trie(words):
+    trie = {}
+    for w in words:
+        if len(w) < 2:
+            continue
+        node = trie
+        for ch in w:
+            node = node.setdefault(ch, {})
+        node[""] = w
+    return trie
+
+
+def _vec_tokenize(text, trie, max_len=8):
+    """FMM 前向最大匹配（仅多字词）；未登录连续段遇虚词字断开后按 bigram 展开。"""
+    s = _base_norm(text)
+    out, run = [], []
+    n = len(s)
+    i = 0
+
+    def flush():
+        if not run:
+            return
+        if len(run) == 1:
+            out.append(run[0])
+        else:
+            for j in range(len(run) - 1):
+                out.append(run[j] + run[j + 1])
+        run.clear()
+
+    while i < n:
+        ch = s[i]
+        if not ("\u4e00" <= ch <= "\u9fff"):
+            flush()
+            i += 1
+            continue
+        node = trie
+        best = None
+        j = i
+        end = min(n, i + max_len)
+        while j < end:
+            node = node.get(s[j])
+            if node is None:
+                break
+            if "" in node:
+                best = (node[""], j + 1)
+            j += 1
+        if best:
+            flush()
+            out.append(best[0])
+            i = best[1]
+        else:
+            if ch in _VEC_STOP_CHARS:
+                flush()
+            else:
+                run.append(ch)
+            i += 1
+    flush()
+    return [x for x in out if x and x not in _VEC_STOP and x not in _VEC_STOP_CHARS]
+
+
+class VectorKB:
+    """data/vector_kb.sqlite3 只读封装：词向量表（含低频实词 idf）、句向量、倒排、同义扩展、标题集合缓存。"""
+
+    def __init__(self, path):
+        self.path = pathlib.Path(path)
+        self.con = open_db_ro(path)
+        meta = dict(self.con.execute("SELECT k, v FROM meta").fetchall())
+        self.dim = int(meta.get("dim") or 0)
+        self.n_docs = int(meta.get("docs") or 0)
+        self.model = meta.get("model", "")
+        self._loaded = False
+        self._vocab = {}
+        self._trie = {}
+        self._titles = {}
+
+    def _ensure(self):
+        if self._loaded:
+            return self._vocab, self._trie
+        vocab = {}
+        trie_words = []
+        for tid, term, df, idf, blob in self.con.execute(
+                "SELECT id, term, df, idf, vec FROM vocab"):
+            vec = None
+            if blob is not None:
+                a = array.array("b")
+                a.frombytes(blob)
+                vec = tuple(a)
+            vocab[term] = (int(df), float(idf), vec, tid)
+            if df >= 2:
+                trie_words.append(term)
+        self._vocab = vocab
+        self._trie = _vec_build_trie(trie_words)
+        self._loaded = True
+        return self._vocab, self._trie
+
+    def titles_for(self, con):
+        key = id(con)
+        n = con.execute("SELECT count(*) FROM terms").fetchone()[0]
+        hit = self._titles.get(key)
+        if hit is not None and hit[0] == n:
+            return hit[1]
+        ts = {r[0] for r in con.execute("SELECT title FROM terms")}
+        self._titles[key] = (n, ts)
+        return ts
+
+    def close(self):
+        try:
+            self.con.close()
+        except Exception:
+            pass
+
+
+def open_vector(path=None):
+    p = pathlib.Path(path) if path else VECTOR_PATH
+    if not p.exists():
+        return None
+    return VectorKB(p)
+
+
+def _vec_search(vkb, q, present=None, topn=4):
+    """向量检索：查询句向量（idf 加权，OOV 做有限同义词林扩展）× 文档句向量余弦，
+    覆盖率 = 查询实词（含低频实词精确命中）的 idf 覆盖比例，综合分 = 0.45*cos + 0.55*覆盖率。
+    返回 (tokens, [(综合分, cos, 覆盖率, title, lib)]，按综合分降序、同标题去重)。"""
+    vocab, trie = vkb._ensure()
+    toks, seen = [], set()
+    for t in _vec_tokenize(q, trie):
+        if t not in seen:
+            seen.add(t)
+            toks.append(t)
+    if not toks or vkb.dim <= 0:
+        return toks, []
+    dim = vkb.dim
+    qv = [0.0] * dim
+    wsum = 0.0
+    total_w = 0.0
+    cands = {}
+    for t in toks:
+        ent = vocab.get(t)
+        w = ent[1] if ent else (math.log(vkb.n_docs + 1.0) + 0.5)
+        total_w += w
+        if ent is not None and ent[2] is not None:
+            v = ent[2]
+            for i in range(dim):
+                qv[i] += w * v[i]
+            wsum += w
+            for (d,) in vkb.con.execute("SELECT doc FROM doc_terms WHERE tid=?", (ent[3],)):
+                cands[d] = cands.get(d, 0.0) + w
+        elif ent is not None:
+            # 低频实词：只参与精确命中/覆盖率与候选召回，不贡献向量
+            for (d,) in vkb.con.execute("SELECT doc FROM doc_terms WHERE tid=?", (ent[3],)):
+                cands[d] = cands.get(d, 0.0) + w
+        else:
+            ds = {}
+            rows = vkb.con.execute(
+                "SELECT nbr, sim FROM nbr WHERE term=? ORDER BY sim DESC LIMIT 3", (t,)).fetchall()
+            for r in rows:
+                e2 = vocab.get(r[0])
+                if e2 is None or e2[2] is None:
+                    continue
+                ww = 0.7 * float(r[1])
+                v = e2[2]
+                for i in range(dim):
+                    qv[i] += w * ww * v[i]
+                wsum += w * ww
+                for (d,) in vkb.con.execute("SELECT doc FROM doc_terms WHERE tid=?", (e2[3],)):
+                    s = w * ww
+                    if s > ds.get(d, 0.0):
+                        ds[d] = s
+            for d, s in ds.items():
+                cands[d] = cands.get(d, 0.0) + s
+    if not cands or total_w <= 0:
+        return toks, []
+    nrm = math.sqrt(sum(x * x for x in qv)) if wsum > 0 else 0.0
+    if nrm > 1e-9:
+        qv = [x / nrm for x in qv]
+    ids = list(cands.keys())
+    meta = {}
+    for i in range(0, len(ids), 400):
+        chunk = ids[i:i + 400]
+        marks = ",".join("?" * len(chunk))
+        for r in vkb.con.execute("SELECT id, lib, title, vec FROM docs WHERE id IN (%s)" % marks, chunk):
+            a = array.array("b")
+            a.frombytes(r["vec"])
+            meta[r["id"]] = (r["lib"], r["title"], a)
+    scored = []
+    for d, cw in cands.items():
+        m = meta.get(d)
+        if m is None:
+            continue
+        lib, title, dv = m
+        if present is not None and title not in present:
+            continue
+        cov = min(1.0, cw / total_w)
+        cos = 0.0
+        if nrm > 1e-9 and len(dv) == dim:
+            cos = sum(qv[i] * dv[i] for i in range(dim)) / 127.0
+        sc = 0.45 * cos + 0.55 * cov
+        scored.append((sc, cos, cov, title, lib))
+    scored.sort(reverse=True)
+    out, seen_t = [], set()
+    for sc, cos, cov, title, lib in scored:
+        if title in seen_t:
+            continue
+        seen_t.add(title)
+        out.append((sc, cos, cov, title, lib))
+        if len(out) >= topn:
+            break
+    return toks, out
+
+
+def _try_vector(con, q, qn, threshold, t0, vkb):
+    """向量语义回退：仅在词法/语义纠错/共现近邻均无果时，用句向量相似度找「描述式问法」对应词条。
+
+    护栏：解释型（为什么/原理）与比较型问句不接管；查询实词少于 2 个不接管；数字问句不接管；
+    短查询要求实词近乎全覆盖（≤2 词 ≥0.85，3 词 ≥0.75），长查询 ≥0.55；余弦 ≥0.55、
+    综合分 ≥0.72、与第二名间隔 ≥0.04；置信度封顶 0.88，结果标注 vector 来源。
+    """
+    if vkb is None:
+        return None
+    if not qn or len(qn) > 80 or NUMERIC_RE.search(qn):
+        return None
+    if _VEC_WHY_RE.search(q) or _VEC_CMP_RE.search(q):
+        return None
+    present = vkb.titles_for(con)
+    toks, cand = _vec_search(vkb, q, present, topn=3)
+    if not cand or len(toks) < 2:
+        return None
+    sc, cos, cov, title, _lib = cand[0]
+    second = cand[1][0] if len(cand) > 1 else 0.0
+    margin = sc - second
+    n = len(toks)
+    min_cov = 0.85 if n <= 2 else (0.75 if n == 3 else 0.55)
+    if cov < min_cov or cos < 0.55 or sc < 0.72 or margin < 0.04:
+        return None
+    row = con.execute("SELECT * FROM terms WHERE title=? LIMIT 1", (title,)).fetchone()
+    if not row:
+        return None
+    res = _ask_kb(con, title, normalize(title), threshold, t0, allow_ops=False, full_scan=False,
+                  preset_row=dict(row))
+    if not res.get("ok") or res.get("title") != title:
+        return None
+    conf = min(0.88, 0.42 + 0.50 * sc)
+    label = "向量语义(cos=%.2f/覆盖=%.2f): %s → %s" % (cos, cov, qn, title)
+    sem_ev = {"type": "vector", "from": qn, "to": title, "label": label,
+              "cos": round(cos, 3), "coverage": round(cov, 3), "margin": round(margin, 3),
+              "query_tokens": toks, "note": "向量语义相似检索，非字面匹配"}
+    ev = res.setdefault("evidence", {})
+    ev["matched_by"] = [label] + list(ev.get("matched_by", []))
+    ev["semantic"] = sem_ev
+    res["semantic"] = sem_ev
+    res["score"] = round(max(float(threshold), min(float(res.get("score", 0.0)), conf)), 3)
+    res["reply"] = "（向量语义检索：按语义相似度匹配，非字面一致）\n" + str(res.get("reply", ""))
+    return res
+
+
 def load_token(db_path=None):
     p = pathlib.Path(db_path).parent if db_path else DATA
     p.mkdir(parents=True, exist_ok=True)
@@ -3155,7 +3449,7 @@ document.getElementById('fbBtn').onclick = async () => {
 </script></body></html>"""
 
 
-def make_handler(con, token, builtin=None, semantic=None):
+def make_handler(con, token, builtin=None, semantic=None, vector=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
@@ -3199,6 +3493,8 @@ def make_handler(con, token, builtin=None, semantic=None):
                 return self._send(200, {"ok": True, "terms": n_terms, "feedback": n_fb,
                                         "builtin": builtin is not None, "builtin_terms": b_terms,
                                         "semantic": semantic is not None,
+                                        "vector": vector is not None,
+                                        "vector_model": (vector.model if vector is not None else ""),
                                         "threshold": ACCEPT_SCORE, "bind": "127.0.0.1"})
             if p == "/api/list":
                 return self._send(200, {"ok": True, "items": [
@@ -3214,7 +3510,8 @@ def make_handler(con, token, builtin=None, semantic=None):
             except ValueError as e:
                 return self._send(400, {"ok": False, "error": str(e)})
             if p == "/api/ask":
-                return self._send(200, ask(con, body.get("text", ""), builtin=builtin, semantic=semantic))
+                return self._send(200, ask(con, body.get("text", ""), builtin=builtin,
+                                           semantic=semantic, vector=vector))
             if p == "/api/feed":
                 return self._send(200, feed(con, body.get("text", "")))
             if p == "/api/feedback":
@@ -3458,6 +3755,9 @@ def main():
     ap.add_argument("--semantic", type=str, default=None,
                     help="语义泛化层路径（默认 data/semantic_kb.sqlite3，存在即自动加载）")
     ap.add_argument("--no-semantic", action="store_true", help="禁用语义泛化层")
+    ap.add_argument("--vector", type=str, default=None,
+                    help="向量语义库路径（默认 data/vector_kb.sqlite3，存在即自动加载）")
+    ap.add_argument("--no-vector", action="store_true", help="禁用向量语义层")
     args = ap.parse_args()
     if args.selftest:
         selftest(); return
@@ -3481,11 +3781,22 @@ def main():
             semantic_kb = open_semantic(sp)
         else:
             semantic_kb = open_semantic(SEMANTIC_PATH)
+    vector_kb = None
+    if not args.no_vector:
+        if args.vector:
+            vp = pathlib.Path(args.vector)
+            if not vp.exists():
+                raise SystemExit("向量语义库不存在: %s" % vp)
+            vector_kb = open_vector(vp)
+        else:
+            vector_kb = open_vector(VECTOR_PATH)
     if builtin_con is not None:
         print("内置知识库已加载: %s（%d 条，只读）" % (
             args.builtin or BUILTIN_PATH, builtin_con.execute("SELECT count(*) FROM terms").fetchone()[0]))
     if semantic_kb is not None:
         print("语义泛化层已加载: %s（只读）" % semantic_kb.path)
+    if vector_kb is not None:
+        print("向量语义层已加载: %s（只读，%s）" % (vector_kb.path, vector_kb.model))
     if args.clear:
         for tbl in ("terms", "terms_fts", "term_facts", "term_relations", "term_links", "feedback"):
             con.execute("DELETE FROM " + tbl)
@@ -3495,12 +3806,13 @@ def main():
         txt = args.feed or pathlib.Path(args.feed_file).read_text(encoding="utf-8")
         print(json.dumps(feed(con, txt), ensure_ascii=False))
     if args.ask:
-        print(json.dumps(ask(con, args.ask, builtin=builtin_con, semantic=semantic_kb),
+        print(json.dumps(ask(con, args.ask, builtin=builtin_con, semantic=semantic_kb,
+                             vector=vector_kb),
                          ensure_ascii=False, indent=1))
     if args.serve:
         token = load_token(db_path)
         srv = ThreadingHTTPServer(("127.0.0.1", args.port),
-                                  make_handler(con, token, builtin_con, semantic_kb))
+                                  make_handler(con, token, builtin_con, semantic_kb, vector_kb))
         print("MiniBrain ready: http://127.0.0.1:%d/?token=%s" % (args.port, token), flush=True)
         print("API 需携带 X-Token: %s" % token, flush=True)
         try:
@@ -3511,6 +3823,8 @@ def main():
             srv.server_close()
     if semantic_kb is not None:
         semantic_kb.close()
+    if vector_kb is not None:
+        vector_kb.close()
     if builtin_con is not None:
         builtin_con.close()
     con.close()
