@@ -276,6 +276,19 @@ def init_db(path):
             auto_added INTEGER NOT NULL DEFAULT 0,
             created_at REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS term_facts(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            term_id INTEGER NOT NULL,
+            attr TEXT NOT NULL,
+            value_num REAL,
+            unit TEXT NOT NULL DEFAULT '',
+            value_text TEXT NOT NULL DEFAULT '',
+            sentence TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT '',
+            UNIQUE(term_id, attr, value_text)
+        );
+        CREATE INDEX IF NOT EXISTS idx_facts_term ON term_facts(term_id);
+        CREATE INDEX IF NOT EXISTS idx_facts_attr ON term_facts(attr);
     """)
     # 旧库迁移：补 aliases 列，并从 trigram external-content 表平滑迁移到预切 bigram 独立表
     cols = {r["name"] for r in con.execute("PRAGMA table_info(terms)")}
@@ -301,8 +314,171 @@ def init_db(path):
     if old_fts or new_alias_col or not con.execute("SELECT rowid FROM terms_fts LIMIT 1").fetchone():
         for r in con.execute("SELECT * FROM terms").fetchall():
             fts_upsert(con, r["id"], r)
+    # 旧库首次升级：为已有词条补齐 term_facts（抽不出就留空，不猜）
+    if (con.execute("SELECT 1 FROM terms LIMIT 1").fetchone()
+            and not con.execute("SELECT 1 FROM term_facts LIMIT 1").fetchone()):
+        facts_backfill(con)
     con.commit()
     return con
+
+
+# ---------------- P0 结构化事实抽取（term_facts）----------------
+FACT_UNIT_RE = re.compile(
+    r"(?<![\d.])(\d+(?:\.\d+)?)\s*(万|亿)?\s*"
+    r"(平方公里|平方千米|平方米|公顷|亩|毫米|厘米|千米|公里|米"
+    r"|吨|千克|公斤|克|毫克|%|℃|摄氏度|千瓦|兆瓦|瓦)"
+)
+FACT_YEAR_RE = re.compile(r"(?<!\d)((?:19|20)\d{2})\s*年")
+FACT_MAG = {"万": 1e4, "亿": 1e8}
+# 单位 -> (维度, 换算到基准单位系数, 基准单位)
+UNIT_DIM = {
+    "平方公里": ("area", 1.0, "平方公里"), "平方千米": ("area", 1.0, "平方公里"),
+    "平方米": ("area", 1e-6, "平方公里"), "公顷": ("area", 0.01, "平方公里"),
+    "亩": ("area", 1.0 / 1500.0, "平方公里"),
+    "毫米": ("len", 0.001, "米"), "厘米": ("len", 0.01, "米"), "米": ("len", 1.0, "米"),
+    "千米": ("len", 1000.0, "米"), "公里": ("len", 1000.0, "米"),
+    "毫克": ("mass", 1e-6, "千克"), "克": ("mass", 0.001, "千克"),
+    "千克": ("mass", 1.0, "千克"), "公斤": ("mass", 1.0, "千克"), "吨": ("mass", 1000.0, "千克"),
+    "%": ("percent", 1.0, "%"),
+    "℃": ("temperature", 1.0, "℃"), "摄氏度": ("temperature", 1.0, "℃"),
+    "瓦": ("power", 1.0, "瓦"), "千瓦": ("power", 1e3, "瓦"), "兆瓦": ("power", 1e6, "瓦"),
+}
+ATTR_LABELS = {
+    "depth": "深度", "height": "高度", "length": "长度", "area": "面积",
+    "mass": "质量", "year": "年份", "percent": "百分比", "transmittance": "透光率",
+    "efficiency": "效率", "temperature": "温度", "power": "功率",
+}
+ATTR_VERB = {
+    "depth": "深", "height": "高", "length": "长", "area": "大",
+    "mass": "重", "year": "晚", "percent": "高", "transmittance": "高",
+    "efficiency": "高", "temperature": "高", "power": "大",
+}
+ATTR_VERB_MIN = {
+    "depth": "浅", "height": "低", "length": "短", "area": "小",
+    "mass": "轻", "year": "早", "percent": "低", "transmittance": "低",
+    "efficiency": "低", "temperature": "低", "power": "小",
+}
+ATTR_PRIORITY = ["area", "depth", "height", "length", "mass", "transmittance",
+                 "efficiency", "percent", "power", "temperature", "year"]
+# 问句属性线索：先匹配具体属性名词，再无具体线索时才用「更X」这类方向词
+ATTR_CUES = [
+    ("depth", re.compile(r"多深|深度|下潜|潜深|坐底|水深|埋深|最深")),
+    ("height", re.compile(r"多高|高度|海拔|塔高|峰高|坝高|身高")),
+    ("area", re.compile(r"面积|占地|多大")),
+    ("mass", re.compile(r"多重|重量|质量|吨位")),
+    ("length", re.compile(r"多长|长度|全长|航程|口径|直径|跨度|周长|距离|宽")),
+    ("transmittance", re.compile(r"透光率|透过率")),
+    ("efficiency", re.compile(r"效率")),
+    ("percent", re.compile(r"百分|比例|占比")),
+    ("temperature", re.compile(r"温度|多热|多冷")),
+    ("power", re.compile(r"功率")),
+    ("year", re.compile(r"哪一年|哪年|何时|什么时候|几几年|年份")),
+]
+ATTR_CUES_GENERIC = [
+    ("depth", re.compile(r"更深|更浅")),
+    ("height", re.compile(r"更高|更低")),
+    ("area", re.compile(r"更大|更小")),
+    ("mass", re.compile(r"更重|更轻")),
+    ("length", re.compile(r"更长|更短")),
+    ("year", re.compile(r"更早|更晚")),
+]
+_LEN_DEPTH_RE = re.compile(r"深|下潜|坐底|潜深|水深|埋深")
+_LEN_HEIGHT_RE = re.compile(r"海拔|高")
+_LEN_LENGTH_RE = re.compile(r"长|宽|直径|口径|跨度|航程|里程|射程|距离|周长")
+CLAUSE_SEP = re.compile(r"[，,、；;：:]")
+
+
+def _clause_at(sent, pos):
+    """取分句：避免把相邻分句的线索词（如「全长504.6公里，最深6009米」）串到当前数值上。"""
+    left = 0
+    for m in CLAUSE_SEP.finditer(sent):
+        if m.start() <= pos:
+            left = m.end()
+        else:
+            return sent[left:m.start()]
+    return sent[left:]
+
+
+def extract_facts(definition, features):
+    """从定义/特征句中抽取结构化数值事实。保守策略：抽不准或语境不明就不抽。"""
+    out, seen, texts = [], set(), []
+    for part in (features, definition):
+        for sent in re.split(r"[。；;！!\n]+", str(part or "")):
+            sent = sent.strip().strip('"“”')
+            if len(sent) >= 4:
+                texts.append(sent)
+    for sent in texts:
+        for m in FACT_YEAR_RE.finditer(sent):
+            y = int(m.group(1))
+            key = ("year", float(y), m.group(0))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"attr": "year", "value_num": float(y), "unit": "年",
+                        "value_text": m.group(0), "sentence": sent})
+        for m in FACT_UNIT_RE.finditer(sent):
+            num = float(m.group(1))
+            mag = FACT_MAG.get(m.group(2) or "", 1.0)
+            dim, factor, base_unit = UNIT_DIM[m.group(3)]
+            val = round(num * mag * factor, 6)
+            if dim == "len":
+                win = _clause_at(sent, m.start())
+                if _LEN_DEPTH_RE.search(win):
+                    attr = "depth"
+                elif _LEN_HEIGHT_RE.search(win):
+                    attr = "height"
+                elif _LEN_LENGTH_RE.search(win):
+                    attr = "length"
+                else:
+                    continue
+            else:
+                attr = dim
+                if dim == "percent":
+                    cl = _clause_at(sent, m.start())
+                    if "透光率" in cl or "透过率" in cl:
+                        attr = "transmittance"
+                    elif "效率" in cl:
+                        attr = "efficiency"
+            vtext = re.sub(r"\s+", "", m.group(0))
+            key = (attr, val, vtext)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"attr": attr, "value_num": val, "unit": base_unit,
+                        "value_text": vtext, "sentence": sent})
+    return out
+
+
+def facts_upsert(con, term_id, row):
+    """重建单个词条的结构化事实（与 terms 同事务）。"""
+    con.execute("DELETE FROM term_facts WHERE term_id=?", (term_id,))
+    src = str(_field(row, "source") or "")
+    for f in extract_facts(_field(row, "definition"), _field(row, "features")):
+        con.execute(
+            "INSERT OR IGNORE INTO term_facts(term_id,attr,value_num,unit,value_text,sentence,source)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (term_id, f["attr"], f["value_num"], f["unit"], f["value_text"], f["sentence"], src),
+        )
+
+
+def facts_backfill(con):
+    """为尚无事实记录的旧词条补齐 term_facts，返回补齐条数。"""
+    have = {r[0] for r in con.execute("SELECT DISTINCT term_id FROM term_facts")}
+    changed = 0
+    for r in con.execute("SELECT * FROM terms").fetchall():
+        if r["id"] not in have:
+            facts_upsert(con, r["id"], r)
+            changed += 1
+    if changed:
+        con.commit()
+    return changed
+
+
+def facts_rebuild(con):
+    """按当前抽取规则重建全库 term_facts（抽取规则调整后使用）。"""
+    con.execute("DELETE FROM term_facts")
+    con.commit()
+    return facts_backfill(con)
 
 
 def parse_feed(text):
@@ -413,6 +589,7 @@ def feed(con, text, source="用户导入", atomic=False):
                  it["features"], it["source"], ver, valid_from, conf, now),
             )
             fts_upsert(con, cur.lastrowid, it)
+            facts_upsert(con, cur.lastrowid, it)
             added += 1
         except sqlite3.IntegrityError:
             old = con.execute("SELECT * FROM terms WHERE title=?", (it["title"],)).fetchone()
@@ -430,6 +607,7 @@ def feed(con, text, source="用户导入", atomic=False):
                  it["source"], ver, valid_from, conf, now, it["title"]),
             )
             fts_upsert(con, old["id"], it)
+            facts_upsert(con, old["id"], it)
             updated += 1
         if ATOMIC_SUFFIX not in it["title"]:
             short = [a for a in (it["aliases"] or "").replace("、", ",").split(",")
@@ -577,6 +755,212 @@ def _rank_facts(q, row):
     return [s for _, s in out]
 
 
+# ---------------- P0 多对象数值比较 ----------------
+COMPARE_TRIGGER = re.compile(
+    r"比|谁|哪个|哪一个|哪座|哪条|哪张|更[大小高深长重快远多低短轻慢近少早晚]?|区别|差异|不同|相比|对比|还是")
+COMPARE_MIN_DIR = re.compile(r"(?:更|较|最|谁|哪个|哪一个)(?:小|短|轻|少|低|慢|近|浅|早)")
+
+
+def resolve_entities(con, q):
+    """在问句中定位已收录实体（标题 > 别名 > 关键词），长匹配优先、去重叠，按出现顺序返回。"""
+    qn = plain_norm(q)
+    spans = []
+    for r in con.execute("SELECT * FROM terms").fetchall():
+        cands = [(plain_norm(r["title"]), 0)]
+        for part in re.split(r"[,，、]", str(_field(r, "aliases") or "")):
+            cands.append((plain_norm(part), 1))
+        for part in re.split(r"[,，、]", str(_field(r, "keywords") or "")):
+            n = plain_norm(part)
+            if len(n) >= 3 and not n.isdigit():
+                cands.append((n, 2))
+        best = None
+        for name, kind in cands:
+            if len(name) < 2:
+                continue
+            pos = qn.find(name)
+            if pos < 0:
+                continue
+            if name.isascii() and not re.search(
+                    r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", qn):
+                continue
+            score = (len(name), -kind)
+            if best is None or score > best[0]:
+                best = (score, pos, pos + len(name), kind)
+        if best:
+            spans.append((best[1], best[2], best[3], r["id"], dict(r)))
+    if not spans:
+        return []
+    spans.sort(key=lambda x: (-(x[1] - x[0]), x[0]))
+    kept = []
+    for sp in spans:
+        if any(not (sp[1] <= k[0] or sp[0] >= k[1]) for k in kept):
+            continue
+        kept.append(sp)
+    kept.sort(key=lambda x: x[0])
+    out, seen = [], set()
+    for s, e, kind, tid, row in kept:
+        if tid in seen:
+            continue
+        seen.add(tid)
+        out.append({"start": s, "term_id": tid, "row": row, "kind": kind})
+    return out
+
+
+def _query_attr(qn):
+    for attr, pat in ATTR_CUES:
+        if pat.search(qn):
+            return attr
+    for attr, pat in ATTR_CUES_GENERIC:
+        if pat.search(qn):
+            return attr
+    return ""
+
+
+def _pick_fact(con, term_id, attr, qn):
+    rows = [dict(r) for r in con.execute(
+        "SELECT * FROM term_facts WHERE term_id=? AND attr=? AND value_num IS NOT NULL",
+        (term_id, attr))]
+    if not rows:
+        return None
+    if len(rows) == 1:
+        return rows[0]
+    if attr == "year":
+        # 问「更早/最早」取该词条最早年份，其余取最晚年份（避免多事件条目随机取值）
+        pick = min if re.search(r"早|先|初", qn) else max
+        return pick(rows, key=lambda r: r["value_num"] or 0.0)
+    qt = bigrams(qn)
+
+    def key(r):
+        st = bigrams(plain_norm(r["sentence"]))
+        return (len(qt & st) / len(qt) if qt else 0.0, r["value_num"] or 0.0)
+
+    return max(rows, key=key)
+
+
+def _common_attrs(con, ids):
+    sets = []
+    for tid in ids:
+        sets.append({r[0] for r in con.execute(
+            "SELECT DISTINCT attr FROM term_facts WHERE term_id=? AND value_num IS NOT NULL",
+            (tid,))})
+    if not sets:
+        return []
+    common = set.intersection(*sets)
+    return [a for a in ATTR_PRIORITY if a in common]
+
+
+def _fmt_diff(attr, diff):
+    diff = abs(diff)
+    if attr == "area":
+        return "%g 平方公里" % round(diff, 2)
+    if attr in ("depth", "height", "length"):
+        return ("%g 公里" % round(diff / 1000.0, 3)) if diff >= 1000 else ("%g 米" % round(diff, 2))
+    if attr == "mass":
+        return ("%g 吨" % round(diff / 1000.0, 3)) if diff >= 1000 else ("%g 千克" % round(diff, 2))
+    if attr == "percent":
+        return "%g 个百分点" % round(diff, 2)
+    if attr == "year":
+        return "%d 年" % int(round(diff))
+    if attr == "temperature":
+        return "%g ℃" % round(diff, 2)
+    return ("%g 兆瓦" % round(diff / 1e6, 3)) if diff >= 1e6 else ("%g 瓦" % round(diff, 2))
+
+
+def try_compare(con, q):
+    """比较意图：识别 ≥2 实体 + 同属性数值 → 确定性比较；证据不足则拒答。非比较问句返回 None。"""
+    t0 = time.perf_counter()
+    qn = plain_norm(q)
+    qa = _base_norm(q)  # 属性线索用未做同音归一的文本（否则「率」会被归一成「律」）
+    if not COMPARE_TRIGGER.search(qn):
+        return None
+    ents = resolve_entities(con, q)
+    if len(ents) < 2:
+        return None
+    ents = ents[:2]
+    ids = [e["term_id"] for e in ents]
+    names = [e["row"]["title"] for e in ents]
+
+    def elapsed():
+        return round((time.perf_counter() - t0) * 1000.0, 2)
+
+    def refuse(reason):
+        return {"ok": False, "refused": True, "score": 0.30, "intent": "compare",
+                "reason": reason,
+                "suggest": "补充该词条的数值事实后可再比较，或换一种问法",
+                "elapsed_ms": elapsed()}
+
+    attr = _query_attr(qa)
+    if attr:
+        facts = [_pick_fact(con, tid, attr, qn) for tid in ids]
+        missing = [names[i] for i, f in enumerate(facts) if f is None]
+        if missing:
+            # 仅「更大/更小/多大」这类泛尺寸问法允许退回两者共有的其它数值属性；
+            # 明确点名「更深/更重/面积」等则如实拒答，不偷换属性。
+            generic_size = attr == "area" and not re.search(r"面积|占地", qa)
+            common = [a for a in _common_attrs(con, ids) if a != attr]
+            if generic_size and common:
+                attr = common[0]
+                facts = [_pick_fact(con, tid, attr, qn) for tid in ids]
+            else:
+                return refuse("未收录可比较的「%s」数值：缺少 %s"
+                              % (ATTR_LABELS.get(attr, attr), "、".join(missing)))
+    else:
+        attrs = _common_attrs(con, ids)
+        if not attrs:
+            return refuse("未收录这两个条目的同属性数值，无法比较（不编造结论）")
+        attr = attrs[0]
+        facts = [_pick_fact(con, tid, attr, qn) for tid in ids]
+    fa, fb = facts[0], facts[1]
+    va, vb = float(fa["value_num"]), float(fb["value_num"])
+    want_min = bool(COMPARE_MIN_DIR.search(qa))
+    label = ATTR_LABELS.get(attr, attr)
+    diff = abs(va - vb)
+    if diff < 1e-9:
+        winner = ""
+        diff_text = "0"
+        reply = ("【比较 · %s】%s 与 %s 的%s均为 %s，两者相同。\n依据：\n"
+                 "- %s：%s（来源：%s）\n- %s：%s（来源：%s）") % (
+            label, names[0], names[1], label, fa["value_text"],
+            names[0], fa["sentence"], fa["source"], names[1], fb["sentence"], fb["source"])
+    else:
+        winner_idx = 0 if ((va < vb) if want_min else (va > vb)) else 1
+        loser_idx = 1 - winner_idx
+        winner = names[winner_idx]
+        verb = (ATTR_VERB_MIN if want_min else ATTR_VERB).get(attr, "大")
+        diff_text = _fmt_diff(attr, diff)
+        reply = ("【比较 · %s】%s 的%s为 %s，%s 的%s为 %s；%s 比 %s %s %s。\n依据：\n"
+                 "- %s：%s（来源：%s）\n- %s：%s（来源：%s）") % (
+            label, names[0], label, fa["value_text"], names[1], label, fb["value_text"],
+            winner, names[loser_idx], verb, diff_text,
+            names[0], fa["sentence"], fa["source"], names[1], fb["sentence"], fb["source"])
+    items = [{
+        "title": names[i], "value_num": float(facts[i]["value_num"]),
+        "unit": facts[i]["unit"], "value_text": facts[i]["value_text"],
+        "sentence": facts[i]["sentence"], "source": facts[i]["source"],
+    } for i in range(2)]
+    return {
+        "ok": True, "refused": False, "score": 1.0,
+        "title": "%s vs %s" % (names[0], names[1]),
+        "domain": "比较", "intent": "compare",
+        "reply": reply,
+        "facts": [fa["sentence"], fb["sentence"]],
+        "compare": {
+            "attr": attr, "attr_label": label, "items": items,
+            "winner": winner, "diff": round(diff, 6), "diff_text": diff_text,
+            "direction": "min" if want_min else "max",
+        },
+        "evidence": {
+            "matched_by": ["比较意图", "实体：%s | %s" % (names[0], names[1]),
+                           "同属性数值：" + label],
+            "source": "；".join(dict.fromkeys([fa["source"], fb["source"]])),
+            "source_rank": min(_source_rank(ents[0]["row"]), _source_rank(ents[1]["row"])),
+            "keywords": "", "features": "", "fts_candidates": 0,
+        },
+        "alternatives": [],
+        "elapsed_ms": elapsed(),
+    }
+
+
 def ask(con, query, threshold=ACCEPT_SCORE):
     t0 = time.perf_counter()
     q = str(query or "").strip()
@@ -585,6 +969,9 @@ def ask(con, query, threshold=ACCEPT_SCORE):
                 "reason": "知识库为空，未收录该概念，不编造定义",
                 "suggest": "用 --feed 或「知识导入」添加：概念：定义", "elapsed_ms": 0.0}
     qn = normalize(q)
+    cmp_res = try_compare(con, q)
+    if cmp_res is not None:
+        return cmp_res
     if len(qn) == 1:
         # 单字兜底：只从标题 / 关键词 / 别名含该字的词条中取候选，不用长定义做证据
         fts_scores = {}
@@ -977,6 +1364,19 @@ def selftest():
         fts_after = con.execute("SELECT coalesce(sum(length(block)),0) FROM terms_fts_data").fetchone()[0]
         assert fts_after <= fts_before, "重复投喂不应造成 FTS 段膨胀"
         print("事实回复 / 幂等 / FTS 段维护:", "OK", "(%d -> %d B)" % (fts_before, fts_after))
+        # P0：结构化事实抽取 + 多对象比较
+        feed(con, "甲城：虚构城市，面积1200平方公里，平均海拔80米。\n"
+                  "乙城：虚构城市，面积3500平方公里，平均海拔450米。\n")
+        n_facts = con.execute("SELECT count(*) FROM term_facts WHERE value_num IS NOT NULL").fetchone()[0]
+        assert n_facts >= 4, "应抽取到数值事实"
+        r_cmp = ask(con, "甲城和乙城哪个面积更大")
+        assert r_cmp["intent"] == "compare" and r_cmp["compare"]["winner"] == "乙城", r_cmp
+        r_cmp2 = ask(con, "甲城和乙城哪个海拔更高")
+        assert r_cmp2["intent"] == "compare" and r_cmp2["compare"]["winner"] == "乙城", r_cmp2
+        r_cmp3 = ask(con, "甲城和乙城哪个更深")
+        assert r_cmp3["refused"] and r_cmp3["intent"] == "compare", r_cmp3
+        assert ask(con, "水是什么")["intent"] != "compare"
+        print("比较执行器: OK | %s | 拒答缺属性: OK" % r_cmp["reply"].splitlines()[0])
         print("沙盒正面用例:", run_sandbox("total = 0\nfor i in range(1, 11):\n    total += i\nprint(total)\n", "total"))
         print("沙盒拦截用例:", run_sandbox("import os\nos.system('echo hi')"))
         con.close()
