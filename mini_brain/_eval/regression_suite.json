@@ -27,8 +27,13 @@
   "fail": []
  },
  "causal": {
-  "total": 7,
-  "pass": 7,
+  "total": 9,
+  "pass": 9,
+  "fail": []
+ },
+ "multihop": {
+  "total": 3,
+  "pass": 3,
   "fail": []
  },
  "idempotency": {

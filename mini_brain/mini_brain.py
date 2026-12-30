@@ -302,6 +302,18 @@ def init_db(path):
             UNIQUE(src_id, cue, evidence)
         );
         CREATE INDEX IF NOT EXISTS idx_rel_src ON term_relations(src_id);
+        CREATE TABLE IF NOT EXISTS term_links(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            src_id INTEGER NOT NULL,
+            dst_id INTEGER NOT NULL,
+            rel TEXT NOT NULL DEFAULT 'mention',
+            evidence TEXT NOT NULL DEFAULT '',
+            confidence REAL NOT NULL DEFAULT 0.6,
+            source TEXT NOT NULL DEFAULT '',
+            UNIQUE(src_id, dst_id, rel, evidence)
+        );
+        CREATE INDEX IF NOT EXISTS idx_link_src ON term_links(src_id);
+        CREATE INDEX IF NOT EXISTS idx_link_dst ON term_links(dst_id);
     """)
     # 旧库迁移：补 aliases 列，并从 trigram external-content 表平滑迁移到预切 bigram 独立表
     cols = {r["name"] for r in con.execute("PRAGMA table_info(terms)")}
@@ -335,6 +347,10 @@ def init_db(path):
     if (con.execute("SELECT 1 FROM terms LIMIT 1").fetchone()
             and not con.execute("SELECT 1 FROM term_relations LIMIT 1").fetchone()):
         relations_backfill(con)
+    # 旧库首次升级：重建词条关系图（因果方向边 + 正文提及边），供 P2 多跳查找使用
+    if (con.execute("SELECT 1 FROM terms LIMIT 1").fetchone()
+            and not con.execute("SELECT 1 FROM term_links LIMIT 1").fetchone()):
+        links_rebuild(con)
     con.commit()
     return con
 
@@ -509,10 +525,22 @@ CAUSAL_Q_RE = re.compile(
     r"什么导致|什么引起|由什么(?:导致|引起|造成)|(?:导致|引起|造成)了?什么")
 # 分句开头常见连接词，展示前清掉（不改动 evidence 原句）
 _CLAUSE_LEAD = re.compile(
-    r"^(?:特征是|特点是|表现为|其中|因此|所以|因而|从而|于是|同时|并且|并|且|而|但|"
-    r"这使得|这让|这|由于|因为|可以|能够|会|就|将|便|才|也|都|还|又)+")
+    r"^(?:特征是|特点是|表现为|其中|因此|所以|因而|从而|于是|同时|并且|并(?![行非列联发])|且"
+    r"|而(?![言])|但|这使得|这让|这|由于|因为|可以|能够|会|就|将|便|才|也|都|还|又)+")
 _CAUSE_SPLIT2 = re.compile(r"导致|致使|使得|造成|引发|引起|促使")
 _CONSEC = ("所以", "因此", "因而", "从而")
+
+# 隐含因果句式（使/让/条件-后/条件-时）：置信度低于显式触发词，仅在没有显式线索的句子上使用
+_IMPLICIT_SKIP_DOMAIN = re.compile(
+    r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念|反馈补充")
+_MATH_SYM = re.compile(r"[=<>≤≥∈∀∃⇒→←↔∫∑≡√±^|\\]|_[a-zA-Z0-9]|[a-zA-Z]\d")
+_BOILER = re.compile(r"适用条件|验证结果|备注[:：]|变量与|核验详情|数学定义|相关公式|公式[:：]|定义[:：]")
+_SHI_RE = re.compile(r"(?<![使即假促迫致纵倘信大天特公密亲差])使(?!用|命|馆|者|得|唤|节|团|领)")
+_RANG_RE = re.compile(r"(?<![转退礼避谦])让")
+_HOU_RE = re.compile(r"(?<![最然以之此随今前背身落午饭课战雨])后(?!来|面|续|果|悔|期|方|退|备|台|勤|人)")
+_TIME_RE = re.compile(
+    r"(?<![同有及按准临随平暂当])时(?!候|间|期|代|分|刻|尚|常|而|节|空|差|速|光|钟|段|装|机|效|态|量|令|限|宜|事|局)")
+_IMPLICIT_LEAD = re.compile(r"^(?:当|一旦|若|如果|在)+")
 
 
 def _clean_clause(s):
@@ -531,15 +559,76 @@ def _causal_sentences(definition, features):
     return out
 
 
-def extract_causes(definition, features):
-    """从定义/特征句抽取显式因果边（原因 -> 结果），并保留原句作为证据。
-    支持：之所以A是因为B / 因为A所以B / B因为A / 由于A导致B / A导致B / A源于B / 句首因此承接上句。
-    """
+def _last_clause(s):
+    parts = [p.strip() for p in re.split(r"[，,；;：:]", str(s or "")) if p.strip()]
+    return parts[-1] if parts else ""
+
+
+def _first_clause(s):
+    parts = [p.strip() for p in re.split(r"[，,；;：:]", str(s or "")) if p.strip()]
+    return parts[0] if parts else ""
+
+
+def _implicit_causes(sent, domain=""):
+    """隐含因果：A 使/让 B、A 后 B、A 时 B。宁缺毋滥：带公式符号、套话模板、数字条件的一律放弃。"""
+    out = []
+    if (_IMPLICIT_SKIP_DOMAIN.search(domain or "") or _BOILER.search(sent)
+            or _MATH_SYM.search(sent)):
+        return out
+    # 使 / 让：取最后一个分句作原因，避免把整句主语堆进原因
+    for cue, pat, conf in (("使", _SHI_RE, 0.72), ("让", _RANG_RE, 0.70)):
+        m = pat.search(sent)
+        if not m:
+            continue
+        pre = _IMPLICIT_LEAD.sub("", _last_clause(sent[:m.start()]))
+        post = _first_clause(sent[m.end():])
+        cause, effect = _clean_clause(pre), _clean_clause(post)
+        if len(cause) < 2 or len(effect) < 2 or len(cause) > 28 or len(effect) > 48:
+            continue
+        if cause.endswith(("的", "了", "是", "和", "与", "或", "在")):
+            continue
+        out.append({"cue": cue, "cause": cause, "effect": effect,
+                    "evidence": sent, "confidence": conf})
+    if out:
+        return out  # 使/让 已给出因果，不再从同一句的后/时条件重复切分
+    # 后 / 时：条件触发型（加热到相变温度后恢复原状、细胞缩短到临界长度时停止分裂）
+    for cue, pat, conf in (("后", _HOU_RE, 0.68), ("时", _TIME_RE, 0.64)):
+        m = pat.search(sent)
+        if not m:
+            continue
+        raw_pre = _last_clause(sent[:m.start()])
+        raw_pre = _IMPLICIT_LEAD.sub("", raw_pre)
+        if raw_pre.startswith("是"):
+            raw_pre = raw_pre[1:].strip()
+        cause, effect = _clean_clause(raw_pre), _clean_clause(_first_clause(sent[m.end():]))
+        # 去掉「特征是/会」等连接词后，再检查条件是否像正规条件短语
+        if not (2 <= len(cause) <= 20):
+            continue
+        if re.search(r"\d", cause) or "是" in cause or cause.endswith(("的", "了", "是")):
+            continue
+        if len(cause) < 2 or len(effect) < 2 or len(effect) > 48:
+            continue
+        if effect.startswith(("的", "了")):
+            continue
+        out.append({"cue": cue, "cause": cause, "effect": effect,
+                    "evidence": sent, "confidence": conf})
+    return out
+
+
+def extract_causes(definition, features, domain=""):
+    """从定义/特征句抽取因果边（原因 -> 结果），并保留原句作为证据。
+    显式：之所以A是因为B / 因为A所以B / B因为A / 由于A导致B / A导致B / A源于B / 句首因此承接上句。
+    隐含（低置信）：A使B / A让B / A后B / A时B（仅在句子无显式因果线索时启用）。"""
     out, seen = [], set()
     sents = _causal_sentences(definition, features)
     for i, sent in enumerate(sents):
         m = CAUSAL_CUE_RE.search(sent)
         if not m:
+            for f in _implicit_causes(sent, domain):
+                key = (f["cue"], f["evidence"])
+                if key not in seen:
+                    seen.add(key)
+                    out.append(f)
             continue
         cue = m.group(0)
         pre = sent[:m.start()].strip(" ，,、；;：:")
@@ -598,7 +687,8 @@ def relations_upsert(con, term_id, row):
     """重建单个词条的因果边（与 terms 同事务）。"""
     con.execute("DELETE FROM term_relations WHERE src_id=?", (term_id,))
     src = str(_field(row, "source") or "")
-    for f in extract_causes(_field(row, "definition"), _field(row, "features")):
+    for f in extract_causes(_field(row, "definition"), _field(row, "features"),
+                            _field(row, "domain")):
         con.execute(
             "INSERT OR IGNORE INTO term_relations"
             "(src_id,rel,cue,cause,effect,evidence,confidence,source) VALUES (?,?,?,?,?,?,?,?)",
@@ -624,6 +714,67 @@ def relations_rebuild(con):
     con.execute("DELETE FROM term_relations")
     con.commit()
     return relations_backfill(con)
+
+
+# ---------------- P2 关系图（term_links）：因果方向边 + 正文提及边 ----------------
+def _link_names(row):
+    out = [plain_norm(row["title"])]
+    for part in re.split(r"[,，、]", str(_field(row, "aliases") or "")):
+        n = plain_norm(part)
+        if len(n) >= 2:
+            out.append(n)
+    return list(dict.fromkeys(n for n in out if len(n) >= 2))
+
+
+def _mention_ok(name, ptxt):
+    if len(name) < 2:
+        return False
+    if name.isascii():
+        return bool(re.search(r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", ptxt))
+    return name in ptxt
+
+
+def links_rebuild(con):
+    """从词条正文与因果边重建 term_links：
+    mention  = 正文提到另一词条；causes  = 本词条结果分句里出现另一词条；
+    caused_by= 本词条原因分句里出现另一词条（即另一词条是本词条的原因）。"""
+    con.execute("DELETE FROM term_links")
+    rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()]
+    names = [(r["id"], _link_names(r)) for r in rows]
+    rel_by_src = {}
+    for cr in con.execute("SELECT * FROM term_relations"):
+        rel_by_src.setdefault(cr["src_id"], []).append(dict(cr))
+    for r in rows:
+        txt = ((r["definition"] or "") + "。" + (r["features"] or "")).strip()
+        ptxt = plain_norm(txt)
+        sents = [s.strip() for s in re.split(r"[。；;！!\n]+", txt) if s.strip()]
+        for oid, onames in names:
+            if oid == r["id"]:
+                continue
+            hit = None
+            for nm in onames:
+                if _mention_ok(nm, ptxt):
+                    hit = nm
+                    break
+            if not hit:
+                continue
+            ev = next((s for s in sents if any(_mention_ok(nm, plain_norm(s)) for nm in onames)),
+                      txt[:120])
+            rel, conf = "mention", 0.60
+            for cr in rel_by_src.get(r["id"], []):
+                if any(_mention_ok(nm, plain_norm(cr["cause"])) for nm in onames):
+                    rel, conf, ev = "caused_by", 0.85, cr["evidence"]
+                    break
+                if any(_mention_ok(nm, plain_norm(cr["effect"])) for nm in onames):
+                    rel, conf, ev = "causes", 0.85, cr["evidence"]
+                    break
+            con.execute(
+                "INSERT OR IGNORE INTO term_links(src_id,dst_id,rel,evidence,confidence,source)"
+                " VALUES (?,?,?,?,?,?)",
+                (r["id"], oid, rel, ev, conf, r["source"] or ""),
+            )
+    con.commit()
+    return con.execute("SELECT count(*) FROM term_links").fetchone()[0]
 
 
 def parse_feed(text):
@@ -766,6 +917,9 @@ def feed(con, text, source="用户导入", atomic=False):
     # 纯重放更新后合并 FTS 段，保证逻辑与物理双幂等
     if updated and added == 0:
         fts_maintain(con)
+    # 词条有增改才重建关系图；纯幂等重放不触碰 term_links
+    if added or updated:
+        links_rebuild(con)
     return {"ok": True, "added": added, "updated": updated,
             "total": con.execute("SELECT count(*) FROM terms").fetchone()[0],
             "warnings": warnings[:10]}
@@ -1255,6 +1409,367 @@ def try_causal(con, q):
     return refuse("未收录「%s」的因果依据（仅收录定义/事实），不编造原因" % xtitle)
 
 
+# ---------------- P2 多跳查找（term_links BFS / 因果链 / 属性跨跳）----------------
+ROOT_CAUSE_RE = re.compile(
+    r"根本原因|最根本|根源|原因的原因|深层原因|间接原因|终极原因|根因|起因是什么|真正原因"
+    r"|根本上是为什么|根本是什么")
+PATH_Q_RE = re.compile(
+    r"(?:怎么|如何|怎样|凭什么|通过什么)(?:一步步|间接|最终)?(?:导致|造成|引起|影响|引发|致使|让)"
+    r"|有(?:什么|啥|何)?(?:因果)?关系|有(?:什么|啥|何)?联系|有无关联"
+    r"|之间的?(?:因果)?关系|之间的?联系|是怎么(?:导致|引起|造成|影响)"
+    r"|导致.{0,12}(?:过程|路径|链条|链路)")
+MENTION_Q_RE = re.compile(r"关系|联系|关联")
+ATTR_HOP_CUE = re.compile(r"原因|导致|引起|造成|背后|涉及|提到")
+MULTIHOP_MAX_HOPS = 3
+MULTIHOP_BASE = 0.95
+MULTIHOP_DECAY = 0.9
+
+
+def _links_cause_out(con, term_id):
+    """从 term_id 出发“它导致了谁”：causes 正向 + caused_by 反向，按目标去重取最高置信。"""
+    best = {}
+    for r in con.execute(
+            "SELECT * FROM term_links WHERE rel IN ('causes','caused_by') AND (src_id=? OR dst_id=?)",
+            (term_id, term_id)):
+        if r["rel"] == "causes" and r["src_id"] == term_id:
+            to = r["dst_id"]
+        elif r["rel"] == "caused_by" and r["dst_id"] == term_id:
+            to = r["src_id"]
+        else:
+            continue
+        cur = best.get(to)
+        if cur is None or r["confidence"] > cur["confidence"]:
+            best[to] = {"to": to, "evidence": r["evidence"], "confidence": r["confidence"],
+                        "source": r["source"] or ""}
+    return list(best.values())
+
+
+def _links_cause_in(con, term_id):
+    """term_id 的原因边：caused_by 正向（dst 是原因）+ causes 反向（src 是原因）。"""
+    best = {}
+    for r in con.execute(
+            "SELECT * FROM term_links WHERE rel IN ('causes','caused_by') AND (src_id=? OR dst_id=?)",
+            (term_id, term_id)):
+        if r["rel"] == "caused_by" and r["src_id"] == term_id:
+            to = r["dst_id"]
+        elif r["rel"] == "causes" and r["dst_id"] == term_id:
+            to = r["src_id"]
+        else:
+            continue
+        cur = best.get(to)
+        if cur is None or r["confidence"] > cur["confidence"]:
+            best[to] = {"to": to, "evidence": r["evidence"], "confidence": r["confidence"],
+                        "source": r["source"] or ""}
+    return list(best.values())
+
+
+def _term_title(con, tid):
+    r = con.execute("SELECT title FROM terms WHERE id=?", (tid,)).fetchone()
+    return r["title"] if r else ""
+
+
+def _has_fact(con, term_id, attr):
+    return bool(con.execute(
+        "SELECT 1 FROM term_facts WHERE term_id=? AND attr=? AND value_num IS NOT NULL LIMIT 1",
+        (term_id, attr)).fetchone())
+
+
+def _hop_conf(hops):
+    return round(MULTIHOP_BASE * (MULTIHOP_DECAY ** max(0, hops - 1)), 3)
+
+
+def _bfs_cause_path(con, src_id, dst_id, max_hops=MULTIHOP_MAX_HOPS):
+    """沿「导致」方向做 BFS，返回 [(from_id, to_id, edge), ...] 或 None。"""
+    if src_id == dst_id:
+        return None
+    parents = {}
+    frontier = [(src_id, 0)]
+    while frontier:
+        nxt = []
+        for cur, depth in frontier:
+            if depth >= max_hops:
+                continue
+            for e in _links_cause_out(con, cur):
+                to = e["to"]
+                if to in parents or to == src_id:
+                    continue
+                parents[to] = (cur, e)
+                if to == dst_id:
+                    path, node = [], to
+                    while node != src_id:
+                        p, edge = parents[node]
+                        path.append((p, node, edge))
+                        node = p
+                    path.reverse()
+                    return path
+                nxt.append((to, depth + 1))
+        frontier = nxt
+    return None
+
+
+def _bfs_mention_path(con, src_id, dst_id, max_hops=2):
+    """无向提及链 BFS（仅用于「有什么关系」且无因果链路时的弱关联兜底）。"""
+    if src_id == dst_id:
+        return None
+    adj = {}
+    for r in con.execute("SELECT * FROM term_links WHERE rel='mention'"):
+        a, b = r["src_id"], r["dst_id"]
+        ev = {"evidence": r["evidence"], "source": r["source"] or ""}
+        adj.setdefault(a, []).append((b, ev))
+        adj.setdefault(b, []).append((a, ev))
+    parents = {}
+    frontier = [(src_id, 0)]
+    while frontier:
+        nxt = []
+        for cur, depth in frontier:
+            if depth >= max_hops:
+                continue
+            for to, ev in adj.get(cur, []):
+                if to in parents or to == src_id:
+                    continue
+                parents[to] = (cur, ev)
+                if to == dst_id:
+                    path, node = [], to
+                    while node != src_id:
+                        p, edge = parents[node]
+                        path.append((p, node, edge))
+                        node = p
+                    path.reverse()
+                    return path
+                nxt.append((to, depth + 1))
+        frontier = nxt
+    return None
+
+
+def try_multihop(con, q):
+    """P2 多跳查找：沿 term_links 因果边做 BFS（最多 3 跳，逐跳 ×0.9 衰减）。
+    mode=root_cause：「X 的根本原因/根源」沿原因边向上追溯；
+    mode=path：「A 怎么导致 B / A 和 B 有什么关系」两实体间找因果链路；
+    mode=attr_hop：「X 的原因涉及的 Y 的<属性>」沿原因边走 1–2 跳取数值事实。
+    非多跳问句返回 None；有触发但无链路时拒答，不臆断。"""
+    t0 = time.perf_counter()
+    qb = _base_norm(q)
+    qn = normalize(q)
+    if not (ROOT_CAUSE_RE.search(qb) or PATH_Q_RE.search(qb)):
+        attr = _query_attr(qn)
+        if not (attr and ATTR_HOP_CUE.search(qb)):
+            return None
+
+    def elapsed():
+        return round((time.perf_counter() - t0) * 1000.0, 2)
+
+    def refuse(reason, ents_=None):
+        return {"ok": False, "refused": True, "score": 0.30, "intent": "multihop",
+                "reason": reason,
+                "suggest": "补充词条间的关系说明（如「A 会导致 B」）后可做多跳查找",
+                "elapsed_ms": elapsed()}
+
+    ents = resolve_entities(con, q)
+    if not ents:
+        if ROOT_CAUSE_RE.search(qb) or PATH_Q_RE.search(qb):
+            return refuse("未定位到已收录实体，无法查找原因链或关系链路")
+        return None
+
+    # ---- mode 1：根本原因 / 原因链 ----
+    if ROOT_CAUSE_RE.search(qb):
+        ent = ents[0]
+        xrow, xid, xtitle = ent["row"], ent["term_id"], ent["row"]["title"]
+        xt = plain_norm(xtitle)
+        qpn = plain_norm(q)
+        if (_residue_conflict(qpn, xt) or _ordinal_suffix_conflict(qpn, xrow)
+                or _suffix_number_conflict(qpn, xrow, xt)):
+            return refuse("未收录该编号/代际对应的实体，不借用同名主体的原因链")
+        focus = bigrams(qn.replace(xt, "")) if xt and xt in qn else bigrams(qn)
+        chain, visited = [], {xid}
+        cur_id, cur_title = xid, xtitle
+        for hop in range(1, MULTIHOP_MAX_HOPS + 1):
+            edges = [e for e in _links_cause_in(con, cur_id) if e["to"] not in visited]
+            if not edges:
+                break
+            def key(e):
+                ev = plain_norm(e["evidence"] + "。" + _term_title(con, e["to"]))
+                eb = bigrams(ev)
+                return (len(focus & eb) / len(focus) if focus else 0.0, e["confidence"])
+            e = max(edges, key=key)
+            nxt_title = _term_title(con, e["to"])
+            if not nxt_title:
+                break
+            chain.append({"hop": hop, "from": cur_title, "to": nxt_title,
+                          "evidence": e["evidence"], "source": e["source"] or xrow["source"],
+                          "confidence": _hop_conf(hop)})
+            visited.add(e["to"])
+            cur_id, cur_title = e["to"], nxt_title
+        if not chain:
+            return refuse("未收录「%s」的原因链（仅收录定义/事实），不臆断根本原因" % xtitle)
+        hops = len(chain)
+        score = _hop_conf(hops)
+        lines = ["【多跳 · 根本原因】%s ← %s（共 %d 跳，置信度 %.2f）"
+                 % (chain[0]["from"], " ← ".join(c["to"] for c in chain), hops, score)]
+        for c in chain:
+            lines.append("第 %d 跳：%s ← %s（依据：%s；来源：%s）"
+                         % (c["hop"], c["from"], c["to"], c["evidence"], c["source"]))
+        lines.append("根本原因：%s（来源：%s）" % (chain[-1]["to"], chain[-1]["source"]))
+        return {
+            "ok": True, "refused": False, "score": score,
+            "title": xtitle, "domain": xrow["domain"], "intent": "multihop",
+            "reply": "\n".join(lines),
+            "facts": [c["evidence"] for c in chain],
+            "multihop": {"mode": "root_cause", "hops": hops, "confidence": score,
+                         "chain": chain, "end": chain[-1]["to"]},
+            "evidence": {
+                "matched_by": ["多跳意图：根本原因", "主体：" + xtitle,
+                               "原因链：" + " ← ".join([xtitle] + [c["to"] for c in chain])],
+                "source": chain[-1]["source"], "source_rank": _source_rank(xrow),
+                "version": _field(xrow, "version"), "valid_from": _field(xrow, "valid_from"),
+                "keywords": xrow["keywords"], "features": xrow["features"], "fts_candidates": 0,
+            },
+            "alternatives": [], "elapsed_ms": elapsed(),
+        }
+
+    # ---- mode 2：两实体间的因果链路 ----
+    if PATH_Q_RE.search(qb):
+        if len(ents) < 2:
+            return refuse("未同时定位到两个已收录实体，无法查找关系链路")
+        a, b = ents[0], ents[1]
+        path = _bfs_cause_path(con, a["term_id"], b["term_id"])
+        if not path:
+            # 无显式因果链路时，仅对「有什么关系/联系」这类弱关系问法退化为无向提及链，并明确标注非因果
+            mpath = (_bfs_mention_path(con, a["term_id"], b["term_id"])
+                     if MENTION_Q_RE.search(qb) else None)
+            if not mpath:
+                return refuse("未收录「%s」到「%s」的因果链路，不臆断两者关系"
+                              % (a["row"]["title"], b["row"]["title"]))
+            mhops = len(mpath)
+            mscore = round(0.60 * (MULTIHOP_DECAY ** max(0, mhops - 1)), 3)
+            mchain = [{"hop": i, "from": _term_title(con, s), "to": _term_title(con, d),
+                       "evidence": e["evidence"], "source": e["source"],
+                       "confidence": round(0.60 * (MULTIHOP_DECAY ** (i - 1)), 3)}
+                      for i, (s, d, e) in enumerate(mpath, 1)]
+            mlines = ["【多跳 · 提及关联】%s ↔ %s（共 %d 跳，置信度 %.2f；仅依据正文相互提及，未标注因果）"
+                      % (mchain[0]["from"], mchain[-1]["to"], mhops, mscore)]
+            for c in mchain:
+                mlines.append("第 %d 跳：%s ↔ %s（依据：%s；来源：%s）"
+                              % (c["hop"], c["from"], c["to"], c["evidence"], c["source"]))
+            arow = a["row"]
+            return {
+                "ok": True, "refused": False, "score": mscore,
+                "title": arow["title"], "domain": arow["domain"], "intent": "multihop",
+                "reply": "\n".join(mlines),
+                "facts": [c["evidence"] for c in mchain],
+                "multihop": {"mode": "mention_path", "hops": mhops, "confidence": mscore,
+                             "chain": mchain, "start": mchain[0]["from"], "end": mchain[-1]["to"]},
+                "evidence": {
+                    "matched_by": ["多跳意图：提及关联",
+                                   "路径：" + " ↔ ".join([mchain[0]["from"]] + [c["to"] for c in mchain])],
+                    "source": mchain[-1]["source"], "source_rank": _source_rank(arow),
+                    "version": _field(arow, "version"), "valid_from": _field(arow, "valid_from"),
+                    "keywords": arow["keywords"], "features": arow["features"], "fts_candidates": 0,
+                },
+                "alternatives": [], "elapsed_ms": elapsed(),
+            }
+        hops = len(path)
+        score = _hop_conf(hops)
+        chain = []
+        for i, (s, d, e) in enumerate(path, 1):
+            chain.append({"hop": i, "from": _term_title(con, s), "to": _term_title(con, d),
+                          "evidence": e["evidence"], "source": e["source"],
+                          "confidence": _hop_conf(i)})
+        lines = ["【多跳 · 关系链路】%s → %s（共 %d 跳，置信度 %.2f）"
+                 % (chain[0]["from"], chain[-1]["to"], hops, score)]
+        for c in chain:
+            lines.append("第 %d 跳：%s → %s（依据：%s；来源：%s）"
+                         % (c["hop"], c["from"], c["to"], c["evidence"], c["source"]))
+        arow = a["row"]
+        return {
+            "ok": True, "refused": False, "score": score,
+            "title": arow["title"], "domain": arow["domain"], "intent": "multihop",
+            "reply": "\n".join(lines),
+            "facts": [c["evidence"] for c in chain],
+            "multihop": {"mode": "path", "hops": hops, "confidence": score,
+                         "chain": chain, "start": chain[0]["from"], "end": chain[-1]["to"]},
+            "evidence": {
+                "matched_by": ["多跳意图：关系链路",
+                               "路径：" + " → ".join([chain[0]["from"]] + [c["to"] for c in chain])],
+                "source": chain[-1]["source"], "source_rank": _source_rank(arow),
+                "version": _field(arow, "version"), "valid_from": _field(arow, "valid_from"),
+                "keywords": arow["keywords"], "features": arow["features"], "fts_candidates": 0,
+            },
+            "alternatives": [], "elapsed_ms": elapsed(),
+        }
+
+    # ---- mode 3：属性跨跳（X 的原因涉及的实体有什么数值属性）----
+    attr = _query_attr(qn)
+    if not (attr and ATTR_HOP_CUE.search(qb) and len(ents) == 1):
+        return None
+    ent = ents[0]
+    xrow, xid, xtitle = ent["row"], ent["term_id"], ent["row"]["title"]
+    if _has_fact(con, xid, attr):
+        return None  # 主体自身有该属性，交回常规链路
+    start = xid
+    parents = {}
+    frontier = [(start, 0)]
+    hit = None
+    while frontier and hit is None:
+        nxt = []
+        for cur, depth in frontier:
+            if depth >= 2:
+                continue
+            for e in _links_cause_in(con, cur):
+                to = e["to"]
+                if to in parents or to == start:
+                    continue
+                parents[to] = (cur, e)
+                if _has_fact(con, to, attr):
+                    hit = to
+                    break
+                nxt.append((to, depth + 1))
+            if hit is not None:
+                break
+        frontier = nxt
+    if hit is None:
+        return refuse("未在「%s」的因果邻居中找到可比较的「%s」数值，不臆断"
+                      % (xtitle, ATTR_LABELS.get(attr, attr)))
+    nodes, node = [], hit
+    while node != start:
+        p, edge = parents[node]
+        nodes.append((p, node, edge))
+        node = p
+    nodes.reverse()
+    hops = len(nodes)
+    score = _hop_conf(hops)
+    fact = _pick_fact(con, hit, attr, qn)
+    chain = [{"hop": i, "from": _term_title(con, s), "to": _term_title(con, d),
+              "evidence": e["evidence"], "source": e["source"],
+              "confidence": _hop_conf(i)} for i, (s, d, e) in enumerate(nodes, 1)]
+    label = ATTR_LABELS.get(attr, attr)
+    lines = ["【多跳 · 属性跨跳】%s（共 %d 跳，置信度 %.2f）"
+             % (" → ".join([xtitle] + [c["to"] for c in chain]), hops, score)]
+    for c in chain:
+        lines.append("第 %d 跳：%s ← %s（依据：%s；来源：%s）"
+                     % (c["hop"], c["from"], c["to"], c["evidence"], c["source"]))
+    lines.append("%s 的「%s」：%s（依据：%s；来源：%s）"
+                 % (_term_title(con, hit), label, fact["value_text"],
+                    fact["sentence"] or fact["value_text"], fact["source"] or chain[-1]["source"]))
+    return {
+        "ok": True, "refused": False, "score": score,
+        "title": xtitle, "domain": xrow["domain"], "intent": "multihop",
+        "reply": "\n".join(lines),
+        "facts": [c["evidence"] for c in chain] + [fact["sentence"] or fact["value_text"]],
+        "multihop": {"mode": "attr_hop", "hops": hops, "confidence": score,
+                     "attr": attr, "attr_label": label, "chain": chain,
+                     "end": _term_title(con, hit),
+                     "value": fact["value_text"], "value_num": fact["value_num"]},
+        "evidence": {
+            "matched_by": ["多跳意图：属性跨跳", "路径：" + " → ".join([xtitle] + [c["to"] for c in chain]),
+                           "属性：" + label],
+            "source": fact["source"] or chain[-1]["source"], "source_rank": _source_rank(xrow),
+            "version": _field(xrow, "version"), "valid_from": _field(xrow, "valid_from"),
+            "keywords": xrow["keywords"], "features": xrow["features"], "fts_candidates": 0,
+        },
+        "alternatives": [], "elapsed_ms": elapsed(),
+    }
+
+
 def ask(con, query, threshold=ACCEPT_SCORE):
     t0 = time.perf_counter()
     q = str(query or "").strip()
@@ -1266,6 +1781,9 @@ def ask(con, query, threshold=ACCEPT_SCORE):
     cmp_res = try_compare(con, q)
     if cmp_res is not None:
         return cmp_res
+    mh_res = try_multihop(con, q)
+    if mh_res is not None:
+        return mh_res
     cau_res = try_causal(con, q)
     if cau_res is not None:
         return cau_res
@@ -1674,13 +2192,16 @@ def selftest():
         assert r_cmp3["refused"] and r_cmp3["intent"] == "compare", r_cmp3
         assert ask(con, "水是什么")["intent"] != "compare"
         print("比较执行器: OK | %s | 拒答缺属性: OK" % r_cmp["reply"].splitlines()[0])
-        # P1：因果解释（显式因果边、两跳衰减、无依据拒答、退化原文事实）
+        # P1：因果解释（显式因果边、两跳衰减、无依据拒答、隐含因果句式）
         feed(con, "丙素：虚构激素。特征是丙素不足会导致乙酶活性下降。\n"
-                  "乙酶：虚构酶。特征是乙酶活性下降源于丙基因突变。\n"
+                  "乙酶：虚构酶。特征是1998年首次发现。乙酶活性下降源于丙基因突变。\n"
                   "甲病：虚构疾病。特征是乙酶活性下降会导致甲病发作。\n"
-                  "丁炉：虚构装置。特征是丁炉加热到相变温度后自动恢复原状。\n")
+                  "丁炉：虚构装置。特征是丁炉加热到相变温度后自动恢复原状。\n"
+                  "戊药：虚构药物。特征是戊药扩张血管使血压下降。\n"
+                  "丁素：虚构激素。特征是缺乏丁素会导致丙素不足。\n"
+                  "己物：虚构物品，外形常被比作甲病发作时的样子。\n")
         n_rel = con.execute("SELECT count(*) FROM term_relations").fetchone()[0]
-        assert n_rel >= 3, "应抽取到因果边"
+        assert n_rel >= 5, "应抽取到因果边（含隐含句式）"
         r_cau = ask(con, "甲病为什么会发作")
         assert r_cau["intent"] == "causal" and not r_cau["refused"], r_cau
         assert "乙酶活性下降" in r_cau["reply"], r_cau["reply"]
@@ -1690,13 +2211,43 @@ def selftest():
         assert "丙基因突变" in r_cau["reply"], r_cau["reply"]
         r_cau2 = ask(con, "番茄为什么是甜的")
         assert r_cau2["refused"] and r_cau2["intent"] == "causal", r_cau2
+        # 隐含因果：后 / 使 句式现在也能作为显式边命中
         r_cau3 = ask(con, "丁炉为什么能恢复原状")
         assert (not r_cau3["refused"]) and r_cau3["intent"] == "causal", r_cau3
-        assert r_cau3["causal"]["explicit"] is False and "恢复原状" in r_cau3["reply"], r_cau3
+        assert r_cau3["causal"]["explicit"] is True and r_cau3["causal"]["cue"] == "后", r_cau3
+        assert "恢复原状" in r_cau3["reply"], r_cau3
+        r_imp = ask(con, "戊药为什么会使血压下降")
+        assert (not r_imp["refused"]) and r_imp["intent"] == "causal", r_imp
+        assert r_imp["causal"]["cue"] == "使" and "血压下降" in r_imp["reply"], r_imp
         r_cau4 = ask(con, "甲病二号为什么会发作")
         assert r_cau4["refused"] and r_cau4["intent"] == "causal", r_cau4
-        print("因果解释: OK | 一跳因=%s | 二跳因=%s(%.2f->%.2f) | 无依据拒答 | 退化原文事实"
+        print("因果解释: OK | 一跳因=%s | 二跳因=%s(%.2f->%.2f) | 隐含句式 后/使 OK | 无依据拒答"
               % (r_cau["causal"]["cause"], tr[1]["cause"], tr[0]["confidence"], tr[1]["confidence"]))
+        # P2：多跳查找（根本原因链、两实体因果链路、属性跨跳、无链路拒答）
+        n_link = con.execute("SELECT count(*) FROM term_links").fetchone()[0]
+        assert n_link >= 3, "应构建关系图 term_links"
+        r_m1 = ask(con, "乙酶的根本原因是什么")
+        assert r_m1["intent"] == "multihop" and not r_m1["refused"], r_m1
+        assert r_m1["multihop"]["mode"] == "root_cause" and r_m1["multihop"]["hops"] == 2, r_m1
+        assert "丁素" in r_m1["reply"] and "丙素" in r_m1["reply"], r_m1["reply"]
+        assert r_m1["multihop"]["chain"][1]["confidence"] < r_m1["multihop"]["chain"][0]["confidence"]
+        r_m2 = ask(con, "丁素怎么导致乙酶活性下降")
+        assert r_m2["intent"] == "multihop" and not r_m2["refused"], r_m2
+        assert r_m2["multihop"]["mode"] == "path" and r_m2["multihop"]["hops"] == 2, r_m2
+        assert r_m2["multihop"]["start"] == "丁素" and r_m2["multihop"]["end"] == "乙酶", r_m2
+        r_m3 = ask(con, "甲病的原因涉及的酶是哪一年发现的")
+        assert r_m3["intent"] == "multihop" and not r_m3["refused"], r_m3
+        assert r_m3["multihop"]["mode"] == "attr_hop" and "1998" in r_m3["reply"], r_m3
+        r_m4 = ask(con, "番茄怎么导致甲病")
+        assert r_m4["refused"] and r_m4["intent"] == "multihop", r_m4
+        r_m5 = ask(con, "己物和甲病有什么关系")
+        assert r_m5["intent"] == "multihop" and not r_m5["refused"], r_m5
+        assert r_m5["multihop"]["mode"] == "mention_path" and r_m5["score"] <= 0.65, r_m5
+        assert "未标注因果" in r_m5["reply"], r_m5["reply"]
+        print("多跳查找: OK | 根本原因链 %d 跳=%s | 关系链路 %d 跳=%s→%s | 属性跨跳=%s | 提及关联(非因果)"
+              % (r_m1["multihop"]["hops"], r_m1["multihop"]["end"],
+                 r_m2["multihop"]["hops"], r_m2["multihop"]["start"], r_m2["multihop"]["end"],
+                 r_m3["multihop"]["value"]))
         print("沙盒正面用例:", run_sandbox("total = 0\nfor i in range(1, 11):\n    total += i\nprint(total)\n", "total"))
         print("沙盒拦截用例:", run_sandbox("import os\nos.system('echo hi')"))
         con.close()

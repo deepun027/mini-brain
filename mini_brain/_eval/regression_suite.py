@@ -50,9 +50,17 @@ CAUSAL_CASES = [
     ("幽门螺杆菌为什么不会被胃酸杀死", False, "causal", "尿素酶"),
     ("胰岛素为什么会导致糖尿病", False, "causal", "缺乏"),
     ("布隆过滤器为什么不会漏报", False, "causal", "误报"),
-    ("形状记忆合金为什么能恢复原状", False, "causal", "奥氏体"),
+    ("形状记忆合金为什么能恢复原状", False, "causal", "奥氏体"),   # 隐含因果（后）现在显式命中
+    ("端粒为什么细胞会停止分裂进入衰老", False, "causal", "临界长度"),  # 隐含因果（时）
+    ("水熊虫为什么环境好转能重新复苏", False, "causal", "隐生"),      # 隐含因果（后）
     ("石墨烯为什么透明", True, "causal", ""),
     ("镰状细胞贫血二号为什么红细胞会变成镰刀状", True, "causal", ""),
+]
+# 多跳查找用例：(问句, 是否应拒答, 期望 intent, 期望 mode, 回复须含关键词)
+MULTIHOP_CASES = [
+    ("镰状细胞贫血的根本原因是什么", True, "multihop", "root_cause", ""),
+    ("番茄和胰岛素有什么因果关系", True, "multihop", "path", ""),
+    ("不存在的概念的根本原因是什么", True, "multihop", "", ""),
 ]
 
 
@@ -111,6 +119,19 @@ def run(con):
             causal_fail.append({"q": q, "refused": r.get("refused"), "intent": r.get("intent"),
                                 "score": r.get("score"), "title": r.get("title")})
 
+    # 多跳查找：主库暂无自然多跳因果链，固化「有触发但无链路必须拒答」；链式推理在 selftest 用合成库覆盖
+    multihop_fail = []
+    for q, should_refuse, intent, mode, kw in MULTIHOP_CASES:
+        r = mini_brain.ask(con, q)
+        ok = (bool(r.get("refused")) == should_refuse) and r.get("intent") == intent
+        if should_refuse:
+            ok = ok and "top_candidate" not in r and "title" not in r
+        else:
+            ok = ok and (not mode or r.get("multihop", {}).get("mode") == mode) and kw in (r.get("reply") or "")
+        if not ok:
+            multihop_fail.append({"q": q, "refused": r.get("refused"), "intent": r.get("intent"),
+                                  "score": r.get("score"), "title": r.get("title")})
+
     # 物理幂等：重复投喂一批联网词条后 FTS 段不应膨胀
     n0 = con.execute("SELECT count(*) FROM terms").fetchone()[0]
     f0 = fts_bytes(con)
@@ -128,6 +149,8 @@ def run(con):
                 "fail": hit_fail},
         "causal": {"total": len(CAUSAL_CASES), "pass": len(CAUSAL_CASES) - len(causal_fail),
                    "fail": causal_fail},
+        "multihop": {"total": len(MULTIHOP_CASES), "pass": len(MULTIHOP_CASES) - len(multihop_fail),
+                     "fail": multihop_fail},
         "idempotency": {"terms": [n0, n1], "fts_bytes": [f0, f1],
                         "ok": n0 == n1 and f1 <= f0},
     }
@@ -141,10 +164,11 @@ def main():
     con = mini_brain.init_db(pathlib.Path(args.db)) if args.db else ensure_web_db()
     res = run(con)
     con.close()
-    print("拒答护栏 %d/%d，命中回归 %d/%d，因果解释 %d/%d，幂等 %s" % (
+    print("拒答护栏 %d/%d，命中回归 %d/%d，因果解释 %d/%d，多跳查找 %d/%d，幂等 %s" % (
         res["guard"]["pass"], res["guard"]["total"],
         res["hit"]["pass"], res["hit"]["total"],
         res["causal"]["pass"], res["causal"]["total"],
+        res["multihop"]["pass"], res["multihop"]["total"],
         "OK" if res["idempotency"]["ok"] else "FAIL"))
     for x in res["guard"]["fail"]:
         print("  [GUARD FAIL] %-44s score=%.3f -> %s" % (x["q"], x["score"], x["title"]))
@@ -153,6 +177,9 @@ def main():
             x["group"], x["q"], x["score"], x.get("title")))
     for x in res["causal"]["fail"]:
         print("  [CAUSAL FAIL] %-44s refused=%s intent=%s score=%.3f -> %s" % (
+            x["q"], x["refused"], x["intent"], x["score"], x.get("title")))
+    for x in res["multihop"]["fail"]:
+        print("  [MULTIHOP FAIL] %-42s refused=%s intent=%s score=%.3f -> %s" % (
             x["q"], x["refused"], x["intent"], x["score"], x.get("title")))
     print("幂等明细:", res["idempotency"])
     if args.json:
