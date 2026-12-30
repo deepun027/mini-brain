@@ -7,21 +7,25 @@
 ```
 mini_brain/
   mini_brain.py          # 单文件原型：词条库、召回、打分、拒答、沙盒、HTTP 工作台
+  causal_seeds.json      # 人工校订的跨词条因果边（附原文证据句，重建不丢）
   feed_docs.py           # 把研习资料抽成结构化词条
   feed_math_master.py    # 解析 MATH-MASTER 公式 / 难题档案并入库
   mini_brain_eval.md     # 首轮实测报告（命中率、耗时、失败案例）
   _eval/
     web_feed_exp.py      # 联网搜索 → 结构化投喂 → 95 问前后对比
-    regression_suite.py  # 固化拒答护栏 / 命中回归 / FTS 幂等断言
+    regression_suite.py  # 固化拒答护栏 / 命中回归 / 因果 / 多跳 / 幂等断言
+    synthetic_chain_suite.py  # 合成库链式推理专项覆盖（多跳/截断/属性跨跳/环检测）
+    feed_chain_bridges.py     # 主库补充桥接词条并重建因果图
     web_feed_eval.md     # 联网投喂实测报告（修复前）
     web_feed_eval_v2.md  # 四条改进落地后的复测报告
+    p0_facts_compare.md / p1_causal.md / p2_multihop.md / p3_causal_synthetic_chain.md
 ```
 
 ## 快速开始
 
 ```bash
 cd mini_brain
-python mini_brain.py --selftest                 # 内置自测：19/19 命中 + 7/7 拒答
+python mini_brain.py --selftest                 # 内置自测：19/19 命中 + 10/10 拒答
 python mini_brain.py --serve --port 5392        # 本地工作台 http://127.0.0.1:5392
 python mini_brain.py --ask "贝叶斯公式是什么"
 python mini_brain.py --feed "星弦引擎：一种虚构的柔性计算架构，代号 XC-7。"
@@ -36,19 +40,21 @@ python mini_brain.py --db data/your.sqlite3 --selftest   # 隔离库测试
 4. **事实回复**：事实型问句从 `features` 抽取最相关事实句；`feed(atomic=True)` 可按「一事实一条目」拆原子词条。
 5. **来源与版本**：来源域名分级加权（机构官网 > 权威媒体 > 百科科普 > 用户导入），支持 `version` / `valid_from` / `confidence` 字段。
 6. **严格幂等**：重复投喂内容未变时跳过 FTS 重写，变更重放后自动 `optimize` 合并倒排段。
-7. **安全**：AST 白名单沙盒（禁 Import/Attribute/While/递归，步数熔断）；服务仅绑定 127.0.0.1 并校验 `X-Token`。
+7. **结构化事实与比较**：`term_facts` 从正文抽取数值/单位/年份并按属性归一；`compare` 支持多对象数值比较，缺属性直接拒答。
+8. **因果解释与多跳**：`term_relations` 抽显式/隐含因果句；`term_links` 关系图 + `causal_seeds.json` 人工校订边；`try_multihop` 支持根本原因链（≤3 跳）、两实体因果路径、属性跨跳与弱提及链（明确标注非因果）。
+9. **安全**：AST 白名单沙盒（禁 Import/Attribute/While/递归，步数熔断）；服务仅绑定 127.0.0.1 并校验 `X-Token`。
 
 ## 回归结果（2026-12-30）
 
 | 项目 | 结果 |
 |---|---|
-| 内置自测 | 命中 19/19，未知拒答 7/7 |
+| 内置自测 | 命中 19/19，未知拒答 10/10，FTS/事实/比较/因果/多跳 OK |
 | 联网投喂 95 问 | 新增概念 36/36，变体 20/20，旧知识 18/18 零退化 |
 | 拒答护栏 | 10/12 → 10/12（与基线持平，新增误命中 0） |
-| 固化回归集 | 拒答 21/23（剩 2 条基线既有），命中 74/74，幂等 OK |
+| 固化回归集 | 拒答 23/25（剩 2 条基线既有），命中 74/74，因果 9/9，主库多跳 7/7，合成库链式推理 18/18，幂等 OK |
 
 ## 说明
 
 - 所谓"训练"实为**知识导入**：写入结构化词条与倒排索引，不更新模型权重。
-- 当前不支持多跳推理、多对象比较与因果解释；事实回复依赖已结构化入库的 `features`。
+- 因果解释依赖显式/隐含因果句式与人工校订边；多跳链路受真实语料覆盖限制，链式算法由 `_eval/synthetic_chain_suite.py` 合成库专项覆盖。
 - 运行时数据库与投喂语料不入库，请按 `feed_*.py` 脚本自行构建。

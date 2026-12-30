@@ -38,6 +38,7 @@ BASE = pathlib.Path(__file__).resolve().parent
 DATA = BASE / "data"
 DB_PATH = DATA / "mini_brain.sqlite3"
 TOKEN_PATH = DATA / "token.txt"
+CAUSAL_SEED_PATH = BASE / "causal_seeds.json"
 ACCEPT_SCORE = 0.42
 MAX_STEPS = 200000
 DB_LOCK = threading.RLock()
@@ -734,10 +735,41 @@ def _mention_ok(name, ptxt):
     return name in ptxt
 
 
+def _load_causal_seeds(path=None):
+    """人工校订的跨词条因果边（causal_seeds.json）。按标题精确解析，缺任一端则跳过。"""
+    p = pathlib.Path(path) if path else CAUSAL_SEED_PATH
+    if not p.exists():
+        return []
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    items = raw if isinstance(raw, list) else raw.get("edges", [])
+    out = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        src = str(it.get("src") or "").strip()
+        dst = str(it.get("dst") or "").strip()
+        rel = str(it.get("rel") or "causes").strip()
+        if not src or not dst or src == dst or rel not in ("causes", "caused_by"):
+            continue
+        try:
+            conf = float(it.get("confidence") or 0.85)
+        except (TypeError, ValueError):
+            conf = 0.85
+        out.append({"src": src, "dst": dst, "rel": rel,
+                    "evidence": str(it.get("evidence") or "").strip(),
+                    "confidence": conf,
+                    "source": str(it.get("source") or "人工校订").strip()})
+    return out
+
+
 def links_rebuild(con):
     """从词条正文与因果边重建 term_links：
     mention  = 正文提到另一词条；causes  = 本词条结果分句里出现另一词条；
-    caused_by= 本词条原因分句里出现另一词条（即另一词条是本词条的原因）。"""
+    caused_by= 本词条原因分句里出现另一词条（即另一词条是本词条的原因）。
+    最后叠加 causal_seeds.json 中人工校订的跨词条因果边（证据句来自主库原文）。"""
     con.execute("DELETE FROM term_links")
     rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()]
     names = [(r["id"], _link_names(r)) for r in rows]
@@ -773,6 +805,16 @@ def links_rebuild(con):
                 " VALUES (?,?,?,?,?,?)",
                 (r["id"], oid, rel, ev, conf, r["source"] or ""),
             )
+    for sd in _load_causal_seeds():
+        s = con.execute("SELECT id FROM terms WHERE title=?", (sd["src"],)).fetchone()
+        d = con.execute("SELECT id FROM terms WHERE title=?", (sd["dst"],)).fetchone()
+        if not s or not d or s[0] == d[0]:
+            continue
+        con.execute(
+            "INSERT OR IGNORE INTO term_links(src_id,dst_id,rel,evidence,confidence,source)"
+            " VALUES (?,?,?,?,?,?)",
+            (s[0], d[0], sd["rel"], sd["evidence"], sd["confidence"], sd["source"]),
+        )
     con.commit()
     return con.execute("SELECT count(*) FROM term_links").fetchone()[0]
 
@@ -1062,11 +1104,31 @@ COMPARE_TRIGGER = re.compile(
 COMPARE_MIN_DIR = re.compile(r"(?:更|较|最|谁|哪个|哪一个)(?:小|短|轻|少|低|慢|近|浅|早)")
 
 
+def _find_entity_span(qn, name):
+    if len(name) < 2:
+        return -1
+    if name.isascii():
+        m = re.search(r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", qn)
+        return m.start() if m else -1
+    return qn.find(name)
+
+
 def resolve_entities(con, q):
-    """在问句中定位已收录实体（标题 > 别名 > 关键词），长匹配优先、去重叠，按出现顺序返回。"""
+    """在问句中定位已收录实体（标题 > 别名 > 关键词），长匹配优先、去重叠，按出现顺序返回。
+    标题命中先占位：某词条的关键词恰好是另一词条标题时（如 朊病毒 的「克雅氏病」），
+    不能让关键词把另一词条的标题从问句里吞掉。"""
     qn = plain_norm(q)
+    rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()]
+    title_pos = {}
+    for r in rows:
+        tn = plain_norm(r["title"])
+        pos = _find_entity_span(qn, tn)
+        if pos >= 0:
+            title_pos[r["id"]] = (pos, pos + len(tn))
+    reserved = [(tid, s, e) for tid, (s, e) in title_pos.items()]
+
     spans = []
-    for r in con.execute("SELECT * FROM terms").fetchall():
+    for r in rows:
         cands = [(plain_norm(r["title"]), 0)]
         for part in re.split(r"[,，、]", str(_field(r, "aliases") or "")):
             cands.append((plain_norm(part), 1))
@@ -1076,22 +1138,22 @@ def resolve_entities(con, q):
                 cands.append((n, 2))
         best = None
         for name, kind in cands:
-            if len(name) < 2:
-                continue
-            pos = qn.find(name)
+            pos = _find_entity_span(qn, name)
             if pos < 0:
                 continue
-            if name.isascii() and not re.search(
-                    r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", qn):
+            end = pos + len(name)
+            if kind > 0 and any(tid != r["id"] and not (end <= s or pos >= e)
+                                for tid, s, e in reserved):
                 continue
             score = (len(name), -kind)
             if best is None or score > best[0]:
-                best = (score, pos, pos + len(name), kind)
+                best = (score, pos, end, kind)
         if best:
-            spans.append((best[1], best[2], best[3], r["id"], dict(r)))
+            spans.append((best[1], best[2], best[3], r["id"], r))
     if not spans:
         return []
-    spans.sort(key=lambda x: (-(x[1] - x[0]), x[0]))
+    # 长匹配优先；等长重叠时「标题」优先于别名、关键词
+    spans.sort(key=lambda x: (-(x[1] - x[0]), x[2], x[0]))
     kept = []
     for sp in spans:
         if any(not (sp[1] <= k[0] or sp[0] >= k[1]) for k in kept):

@@ -1,0 +1,45 @@
+{
+  "note": "人工校订的跨词条因果边：src 导致 dst。证据句均摘自主库已有词条原文，供 links_rebuild 叠加到 term_links（重建不丢失）。",
+  "edges": [
+    {
+      "src": "hardware_fp",
+      "dst": "保护机制形同虚设",
+      "rel": "causes",
+      "evidence": "解密密钥、节点号、硬件指纹全部明文写在同目录 run_subbrain.py，hardware_fp 是固定字符串而非机器指纹；HMAC 只能防篡改，无法防逆向。",
+      "confidence": 0.9,
+      "source": "人工校订：07_design_review"
+    },
+    {
+      "src": "hardware_fp",
+      "dst": "文档与实现有落差",
+      "rel": "causes",
+      "evidence": "3~6 秒启动、硬件绑定/防逆向宣称亦与实测和静态证据不符（hardware_fp 固定串、密钥明文在同目录）。",
+      "confidence": 0.88,
+      "source": "人工校订：z_hive_training_eval"
+    },
+    {
+      "src": "runoob.com",
+      "dst": "文档与实现有落差",
+      "rel": "causes",
+      "evidence": "README 强调 100% 离线，但 _m35 有在线目录/胶囊兑换/二维码接口，_m30 内置 87 个 runoob.com 教程抓取地址。",
+      "confidence": 0.9,
+      "source": "人工校订：07_design_review"
+    },
+    {
+      "src": "marshal.loads",
+      "dst": "字节码直接执行",
+      "rel": "causes",
+      "evidence": "字节码直接执行：marshal.loads 载入的 code object 直接 exec，无签名校验；.zpak 一旦被替换等同任意代码执行。",
+      "confidence": 0.9,
+      "source": "人工校订：07_design_review"
+    },
+    {
+      "src": "_m41",
+      "dst": "分层不严格 / 循环耦合",
+      "rel": "causes",
+      "evidence": "分层不严格 / 循环耦合：_m02/_m03/_m04/_m06、_m18/_m20、_m28/_m37 存在双向依赖；_m41 汇聚近 20 个模块，是明显的上帝类。",
+      "confidence": 0.85,
+      "source": "人工校订：07_design_review"
+    }
+  ]
+}

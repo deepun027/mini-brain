@@ -22,6 +22,7 @@ sys.path.insert(0, str(BASE))
 sys.path.insert(0, str(BASE / "_eval"))
 import mini_brain  # noqa: E402
 import web_feed_exp as exp  # noqa: E402
+import synthetic_chain_suite  # noqa: E402
 
 MAIN_DB = BASE / "data" / "mini_brain.sqlite3"
 WORK_DB = BASE / "_eval" / "web.sqlite3"
@@ -56,8 +57,13 @@ CAUSAL_CASES = [
     ("石墨烯为什么透明", True, "causal", ""),
     ("镰状细胞贫血二号为什么红细胞会变成镰刀状", True, "causal", ""),
 ]
-# 多跳查找用例：(问句, 是否应拒答, 期望 intent, 期望 mode, 回复须含关键词)
+# 多跳查找用例（主库真实因果边命中 + 无链路拒答；通用链式推理由 synthetic_chain_suite 合成库覆盖）
+# (问句, 是否应拒答, 期望 intent, 期望 mode, 回复须含关键词)
 MULTIHOP_CASES = [
+    ("胃溃疡的根本原因是什么", False, "multihop", "root_cause", "幽门螺杆菌"),   # 2 跳：胃溃疡←慢性胃炎←幽门螺杆菌
+    ("保护机制形同虚设的根本原因是什么", False, "multihop", "root_cause", "hardware_fp"),  # 人工校订边
+    ("克雅氏病的根本原因是什么", False, "multihop", "root_cause", "朊病毒"),
+    ("端粒导致细胞衰老的过程是什么", False, "multihop", "path", "细胞衰老"),
     ("镰状细胞贫血的根本原因是什么", True, "multihop", "root_cause", ""),
     ("番茄和胰岛素有什么因果关系", True, "multihop", "path", ""),
     ("不存在的概念的根本原因是什么", True, "multihop", "", ""),
@@ -65,7 +71,8 @@ MULTIHOP_CASES = [
 
 
 def ensure_web_db():
-    if WORK_DB.exists():
+    fresh = WORK_DB.exists() and WORK_DB.stat().st_mtime >= MAIN_DB.stat().st_mtime
+    if fresh:
         con = mini_brain.init_db(WORK_DB)
         if con.execute("SELECT count(*) FROM terms").fetchone()[0] >= 332:
             return con
@@ -119,7 +126,8 @@ def run(con):
             causal_fail.append({"q": q, "refused": r.get("refused"), "intent": r.get("intent"),
                                 "score": r.get("score"), "title": r.get("title")})
 
-    # 多跳查找：主库暂无自然多跳因果链，固化「有触发但无链路必须拒答」；链式推理在 selftest 用合成库覆盖
+    # 多跳查找：主库验证真实因果边（1–2 跳命中）与「有触发但无链路必须拒答」；
+    # 通用链式推理（1–3 跳、截断、属性跨跳、弱提及链、环检测、拒答）由合成库专项套件覆盖
     multihop_fail = []
     for q, should_refuse, intent, mode, kw in MULTIHOP_CASES:
         r = mini_brain.ask(con, q)
@@ -131,6 +139,7 @@ def run(con):
         if not ok:
             multihop_fail.append({"q": q, "refused": r.get("refused"), "intent": r.get("intent"),
                                   "score": r.get("score"), "title": r.get("title")})
+    chain_syn = synthetic_chain_suite.run()
 
     # 物理幂等：重复投喂一批联网词条后 FTS 段不应膨胀
     n0 = con.execute("SELECT count(*) FROM terms").fetchone()[0]
@@ -151,6 +160,7 @@ def run(con):
                    "fail": causal_fail},
         "multihop": {"total": len(MULTIHOP_CASES), "pass": len(MULTIHOP_CASES) - len(multihop_fail),
                      "fail": multihop_fail},
+        "chain_synthetic": chain_syn,
         "idempotency": {"terms": [n0, n1], "fts_bytes": [f0, f1],
                         "ok": n0 == n1 and f1 <= f0},
     }
@@ -164,11 +174,12 @@ def main():
     con = mini_brain.init_db(pathlib.Path(args.db)) if args.db else ensure_web_db()
     res = run(con)
     con.close()
-    print("拒答护栏 %d/%d，命中回归 %d/%d，因果解释 %d/%d，多跳查找 %d/%d，幂等 %s" % (
+    print("拒答护栏 %d/%d，命中回归 %d/%d，因果解释 %d/%d，多跳查找(主库) %d/%d，合成库链式推理 %d/%d，幂等 %s" % (
         res["guard"]["pass"], res["guard"]["total"],
         res["hit"]["pass"], res["hit"]["total"],
         res["causal"]["pass"], res["causal"]["total"],
         res["multihop"]["pass"], res["multihop"]["total"],
+        res["chain_synthetic"]["pass"], res["chain_synthetic"]["total"],
         "OK" if res["idempotency"]["ok"] else "FAIL"))
     for x in res["guard"]["fail"]:
         print("  [GUARD FAIL] %-44s score=%.3f -> %s" % (x["q"], x["score"], x["title"]))
@@ -181,6 +192,8 @@ def main():
     for x in res["multihop"]["fail"]:
         print("  [MULTIHOP FAIL] %-42s refused=%s intent=%s score=%.3f -> %s" % (
             x["q"], x["refused"], x["intent"], x["score"], x.get("title")))
+    for x in res["chain_synthetic"]["fail"]:
+        print("  [CHAIN FAIL] %-42s %s" % (x["q"], "; ".join(x["errors"])))
     print("幂等明细:", res["idempotency"])
     if args.json:
         pathlib.Path(args.json).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")

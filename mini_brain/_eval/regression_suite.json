@@ -32,18 +32,25 @@
   "fail": []
  },
  "multihop": {
-  "total": 3,
-  "pass": 3,
+  "total": 7,
+  "pass": 7,
   "fail": []
+ },
+ "chain_synthetic": {
+  "total": 18,
+  "pass": 18,
+  "fail": [],
+  "causal_links": 8,
+  "terms": 10
  },
  "idempotency": {
   "terms": [
-   367,
-   367
+   372,
+   372
   ],
   "fts_bytes": [
-   424673,
-   424673
+   426654,
+   426654
   ],
   "ok": true
  }
