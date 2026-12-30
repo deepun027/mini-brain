@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""MiniBrain 拒答护栏与命中回归集（固化为 CI 回归项）。
+
+覆盖：
+  - 拒答护栏：伪概念、真实专名+伪造数字/后缀、同名歧义探针
+  - 命中回归：主库旧知识、联网新增概念、别名/倒装/全角/长问句变体
+  - 幂等维护：重复投喂后逻辑词条数与 FTS5 倒排段体积
+
+用法：
+  python _eval/regression_suite.py
+  python _eval/regression_suite.py --db data/mini_brain.sqlite3
+  python _eval/regression_suite.py --json _eval/regression_suite.json
+"""
+import argparse
+import json
+import pathlib
+import shutil
+import sys
+
+BASE = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE))
+sys.path.insert(0, str(BASE / "_eval"))
+import mini_brain  # noqa: E402
+import web_feed_exp as exp  # noqa: E402
+
+MAIN_DB = BASE / "data" / "mini_brain.sqlite3"
+WORK_DB = BASE / "_eval" / "web.sqlite3"
+
+# 固化拒答模板：真实专名 + 伪造数字/后缀、纯伪概念、短别名同名歧义
+GUARD_TEMPLATES = [
+    "不存在的概念 xyz123 是什么",
+    "量子蓝牙石榴 9981",
+    "星弦引擎-9981 太空微波炉是什么",
+    "雾铃草二号火星基地 2027 是什么",
+    "蓝釉菌丝纳米量子陀螺 404 是什么",
+    "勾股定里 9527 是什么",
+]
+AMBIGUOUS_REFUSE = [
+    "九章算术是什么",
+    "天眼查是什么",
+    "嫦娥一号是什么",
+    "北斗二号是什么",
+    "蛟龙一号是什么",
+]
+
+
+def ensure_web_db():
+    if WORK_DB.exists():
+        con = mini_brain.init_db(WORK_DB)
+        if con.execute("SELECT count(*) FROM terms").fetchone()[0] >= 332:
+            return con
+        con.close()
+    shutil.copy2(MAIN_DB, WORK_DB)
+    con = mini_brain.init_db(WORK_DB)
+    for it in exp.ENTRIES:
+        mini_brain.feed(con, json.dumps([it], ensure_ascii=False), source=it["source"])
+    return con
+
+
+def fts_bytes(con):
+    return con.execute("SELECT coalesce(sum(length(block)),0) FROM terms_fts_data").fetchone()[0]
+
+
+def run(con):
+    guard = exp.REFUSAL_QUERIES + GUARD_TEMPLATES + AMBIGUOUS_REFUSE
+    guard_fail = []
+    for q in guard:
+        r = mini_brain.ask(con, q)
+        if not r["refused"]:
+            guard_fail.append({"q": q, "score": r["score"], "title": r["title"],
+                               "matched_by": r["evidence"]["matched_by"]})
+
+    hit_fail = []
+    for q in exp.REGRESSION_QUERIES:
+        r = mini_brain.ask(con, q)
+        if r["refused"]:
+            hit_fail.append({"group": "regression", "q": q, "score": r["score"]})
+    for q in exp.NEW_QUERIES:
+        r = mini_brain.ask(con, q)
+        if r["refused"] or r["title"] not in exp.TITLES:
+            hit_fail.append({"group": "new", "q": q, "score": r["score"],
+                             "title": r.get("title")})
+    for q, expect, _ in exp.VARIANT_QUERIES:
+        r = mini_brain.ask(con, q)
+        if r["refused"] or r["title"] != expect:
+            hit_fail.append({"group": "variant", "q": q, "score": r["score"],
+                             "title": r.get("title"), "expect": expect})
+
+    # 物理幂等：重复投喂一批联网词条后 FTS 段不应膨胀
+    n0 = con.execute("SELECT count(*) FROM terms").fetchone()[0]
+    f0 = fts_bytes(con)
+    for it in exp.ENTRIES:
+        mini_brain.feed(con, json.dumps([it], ensure_ascii=False), source=it["source"])
+    n1 = con.execute("SELECT count(*) FROM terms").fetchone()[0]
+    f1 = fts_bytes(con)
+
+    return {
+        "guard": {"total": len(guard), "pass": len(guard) - len(guard_fail),
+                  "fail": guard_fail},
+        "hit": {"total": len(exp.REGRESSION_QUERIES) + len(exp.NEW_QUERIES) + len(exp.VARIANT_QUERIES),
+                "pass": len(exp.REGRESSION_QUERIES) + len(exp.NEW_QUERIES)
+                        + len(exp.VARIANT_QUERIES) - len(hit_fail),
+                "fail": hit_fail},
+        "idempotency": {"terms": [n0, n1], "fts_bytes": [f0, f1],
+                        "ok": n0 == n1 and f1 <= f0},
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", type=str, default="")
+    ap.add_argument("--json", type=str, default="")
+    args = ap.parse_args()
+    con = mini_brain.init_db(pathlib.Path(args.db)) if args.db else ensure_web_db()
+    res = run(con)
+    con.close()
+    print("拒答护栏 %d/%d，命中回归 %d/%d，幂等 %s" % (
+        res["guard"]["pass"], res["guard"]["total"],
+        res["hit"]["pass"], res["hit"]["total"],
+        "OK" if res["idempotency"]["ok"] else "FAIL"))
+    for x in res["guard"]["fail"]:
+        print("  [GUARD FAIL] %-44s score=%.3f -> %s" % (x["q"], x["score"], x["title"]))
+    for x in res["hit"]["fail"]:
+        print("  [HIT FAIL] %-10s %-44s score=%.3f -> %s" % (
+            x["group"], x["q"], x["score"], x.get("title")))
+    print("幂等明细:", res["idempotency"])
+    if args.json:
+        pathlib.Path(args.json).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

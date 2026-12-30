@@ -1,0 +1,29 @@
+# 会话与工具内部目录
+.workbuddy/
+.git/
+**/__pycache__/
+*.pyc
+
+# 敏感凭据与本地令牌
+**/token.txt
+*.pem
+*.key
+
+# 运行时数据库（可由投喂脚本重建，不入库）
+mini_brain/data/*.sqlite3
+mini_brain/data/*.sqlite3-*
+mini_brain/_eval/*.sqlite3
+mini_brain/_eval/*.sqlite3-*
+
+# Z-Hive 逆向产物、原加密包与隔离沙盒（含第三方受保护文件/运行时，不公开）
+z_hive_sandbox/
+z_hive_study_pack/
+z_hive_study_pack.zip
+zpak_analysis.json
+zpak_struct.json
+zpak_detail.json
+build_study_pack.py
+build_topics.py
+z_hive_training_eval.md
+mini_brain/_zpak_read.py
+mini_brain/feed_zhive_assets.py
