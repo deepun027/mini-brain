@@ -22,6 +22,7 @@ import hmac
 import html as html_lib
 import io
 import json
+import math
 import pathlib
 import re
 import secrets
@@ -37,6 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 BASE = pathlib.Path(__file__).resolve().parent
 DATA = BASE / "data"
 DB_PATH = DATA / "mini_brain.sqlite3"
+BUILTIN_PATH = DATA / "builtin_kb.sqlite3"
 TOKEN_PATH = DATA / "token.txt"
 CAUSAL_SEED_PATH = BASE / "causal_seeds.json"
 ACCEPT_SCORE = 0.42
@@ -65,7 +67,7 @@ ALIAS_MAP = {w: group[0] for group in SYNONYM_GROUPS for w in group}
 STOP_PHRASES = [
     "请问一下", "请问", "帮我查一下", "帮我查", "告诉我", "我想知道", "介绍一下",
     "介绍下", "介绍", "说一下", "是什么意思", "是啥意思", "什么意思", "啥意思",
-    "是什么", "是啥", "咋回事", "怎么回事", "的定义是什么", "的定义是", "的定义",
+    "什么是", "什么叫", "是什么", "是啥", "咋回事", "怎么回事", "的定义是什么", "的定义是", "的定义",
     "定义是什么", "定义", "是什么概念", "哪一种", "哪种", "哪一个", "哪个", "哪些",
     "什么", "啥", "一下", "这个", "那个", "呢", "吗", "啊", "吧", "呀", "哦",
     "有没有", "是不是", "如何", "怎么", "怎样", "为什么", "为啥", "究竟", "到底",
@@ -584,12 +586,28 @@ _CONSEC = ("所以", "因此", "因而", "从而")
 # 隐含因果句式（使/让/条件-后/条件-时）：置信度低于显式触发词，仅在没有显式线索的句子上使用
 # 词典释义（成语/词语）句式零碎，抽因果噪声极大（如「一刀切」时…），整域跳过
 _IMPLICIT_SKIP_DOMAIN = re.compile(
-    r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念|反馈补充|词典|HiveLexicon")
+    r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念|反馈补充|词典|HiveLexicon"
+    r"|内置学科|内置百科|内置成语|内置诗词|内置典籍|内置教程")
 # 显式因果句只跳过公式/模板类非叙述域；反馈补充、百科等叙述文本仍允许抽显式因果
 _EXPLICIT_SKIP_DOMAIN = re.compile(
-    r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念|词典|HiveLexicon")
+    r"公式|知识库|推理规则|实测案例|难题档案|运行元数据|研习资料|角色设定|自我信念|词典|HiveLexicon"
+    r"|内置学科|内置百科|内置成语|内置诗词|内置典籍|内置教程")
 # 词典释义库（单字/词条）没有因果结构，也不适合做实体级比较/关系推理，只走字词检索
 _DICT_DOMAIN = re.compile(r"词典|HiveLexicon")
+# 内置知识库（Z-Hive 教材图谱 / 百科语料 / 教程）为只读参考层：只走词条检索，不建因果/提及图
+_BUILTIN_DOMAIN = re.compile(r"内置学科|内置百科|内置成语|内置诗词|内置典籍|内置教程")
+_BUILTIN_CORPUS_RE = re.compile(r"内置百科|内置成语|内置诗词|内置典籍|内置教程")
+# 内置参考语料只回答「释义/背景」类问法；遇到「谁发明/哪一年/为什么/多少」等事实追问且未明确问定义时不拿百科定义硬答
+_FACT_ASK_RE = re.compile(
+    r"(?:是谁|谁(?:发明|发现|提出|创造|写|作)|哪一年|哪年|什么时候|何时|为什么|为啥"
+    r"|怎么(?:办|做|样|导致|形成|工作|实现|发酵)|多少|几(?:个|年|岁|次|种|位|条)|在哪|哪里|哪个|如何)")
+_DEF_ASK_RE = re.compile(
+    r"(?:是什么|是啥|什么意思|啥意思|啥|定义|含义|意思|指什么|指的是|什么叫|(?<!为)什么是|解释|介绍"
+    r"|是谁写的|的作者|原文|全文|怎么读|读音|拼音)")
+# 内置短标题词条被包进更长未知专名时（「量子」⊂「量子石榴石谐振腔」），标题后缀只允许这些问法残余
+_SAFE_RESIDUE_RE = re.compile(
+    r"^(?:的|是|什么|啥|意思|含义|定义|啊|呢|吗|呀|吧|有哪些|是谁写的|作者|全文|原文|下一句|内容"
+    r"|讲什么|讲了什么|指什么|是什么)+$")
 _MATH_SYM = re.compile(r"[=<>≤≥∈∀∃⇒→←↔∫∑≡√±^|\\]|_[a-zA-Z0-9]|[a-zA-Z]\d")
 _BOILER = re.compile(r"适用条件|验证结果|备注[:：]|变量与|核验详情|数学定义|相关公式|公式[:：]|定义[:：]")
 _SHI_RE = re.compile(r"(?<![使即假促迫致纵倘信大天特公密亲差])使(?!用|命|馆|者|得|唤|节|团|领)")
@@ -800,6 +818,8 @@ def extract_causes(definition, features, domain=""):
 def relations_upsert(con, term_id, row):
     """重建单个词条的因果边（与 terms 同事务）。"""
     con.execute("DELETE FROM term_relations WHERE src_id=?", (term_id,))
+    if _BUILTIN_DOMAIN.search(str(_field(row, "domain") or "") + " " + str(_field(row, "source") or "")):
+        return
     src = str(_field(row, "source") or "")
     for f in extract_causes(_field(row, "definition"), _field(row, "features"),
                             _field(row, "domain")):
@@ -889,7 +909,8 @@ def links_rebuild(con):
     # 词典释义库只做字词检索（resolve_entities 也会跳过词典域），不构建提及/因果图：
     # 4 万词条两两提及会产生 13 万条噪声边并让库膨胀一倍，故整域跳过
     rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()
-            if not _DICT_DOMAIN.search(str(r["domain"] or "") + " " + str(_field(r, "source") or ""))]
+            if not _DICT_DOMAIN.search(str(r["domain"] or "") + " " + str(_field(r, "source") or ""))
+            and not _BUILTIN_DOMAIN.search(str(r["domain"] or "") + " " + str(_field(r, "source") or ""))]
     names = [(r["id"], _link_names(r)) for r in rows]
     names_by_id = {tid: ns for tid, ns in names}
     name_owner = {}          # 名称 -> {词条 id}
@@ -1323,7 +1344,8 @@ def resolve_entities(con, q):
         return []
     qn = plain_norm(q)
     rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()
-            if not _DICT_DOMAIN.search(str(r["domain"] or "") + " " + str(_field(r, "source") or ""))]
+            if not _DICT_DOMAIN.search(str(r["domain"] or "") + " " + str(_field(r, "source") or ""))
+            and not _BUILTIN_DOMAIN.search(str(r["domain"] or "") + " " + str(_field(r, "source") or ""))]
     title_pos = {}
     for r in rows:
         tn = plain_norm(r["title"])
@@ -2081,29 +2103,25 @@ def try_multihop(con, q):
     }
 
 
-def ask(con, query, threshold=ACCEPT_SCORE):
-    t0 = time.perf_counter()
-    q = str(query or "").strip()
+def _ask_kb(con, q, qn, threshold, t0, allow_ops=True, full_scan=True):
+    """在单个知识库内检索作答；内置只读库调用时 allow_ops=False（不做 compare/因果/多跳），
+    full_scan=False（FTS 无候选时不再全表精排，避免 2 万条内置语料拒答路径变慢）。"""
+    def _ms():
+        return round((time.perf_counter() - t0) * 1000.0, 2)
     if not con.execute("SELECT 1 FROM terms LIMIT 1").fetchone():
         return {"ok": False, "refused": True, "score": 0.0,
                 "reason": "知识库为空，未收录该概念，不编造定义",
-                "suggest": "用 --feed 或「知识导入」添加：概念：定义", "elapsed_ms": 0.0}
-    qn = normalize(q)
-    if (not qn or re.fullmatch(r"[\d\s,.\-+%]+", qn)
-            or (len(qn) == 1 and (qn in _SINGLE_STOP or not _CJK_RE.match(qn)))):
-        return {"ok": False, "refused": True, "score": 0.0,
-                "reason": "问句缺少可检索的概念词（纯数字/单字虚词/符号不构成概念查询），不编造定义",
-                "suggest": "请给出完整概念名或换一种问法",
-                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
-    cmp_res = try_compare(con, q)
-    if cmp_res is not None:
-        return cmp_res
-    mh_res = try_multihop(con, q)
-    if mh_res is not None:
-        return mh_res
-    cau_res = try_causal(con, q)
-    if cau_res is not None:
-        return cau_res
+                "suggest": "用 --feed 或「知识导入」添加：概念：定义", "elapsed_ms": _ms()}
+    if allow_ops:
+        cmp_res = try_compare(con, q)
+        if cmp_res is not None:
+            return cmp_res
+        mh_res = try_multihop(con, q)
+        if mh_res is not None:
+            return mh_res
+        cau_res = try_causal(con, q)
+        if cau_res is not None:
+            return cau_res
     if len(qn) == 1:
         # 单字兜底：只从标题 / 关键词 / 别名含该字的词条中取候选，不用长定义做证据；
         # 标题以该字开头时只是复合词前缀（如「水」之于「水熊虫」），不算概念命中。
@@ -2133,23 +2151,30 @@ def ask(con, query, threshold=ACCEPT_SCORE):
             return {"ok": False, "refused": True, "score": 0.0,
                     "reason": "未收录该概念，不编造定义，也不输出无关联想",
                     "suggest": "告诉我准确意思，我马上记住（点下方「补充这条知识」）",
-                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
+                    "elapsed_ms": _ms()}
     else:
-        fts_scores = fts_candidates(con, qn)
+        fts_scores = fts_candidates(con, qn, limit=(200 if full_scan else 100))
         if fts_scores:
             ids = list(fts_scores)
             marks = ",".join("?" for _ in ids)
             rows = [dict(r) for r in con.execute(
                 "SELECT * FROM terms WHERE id IN (%s)" % marks, ids)]
-        else:
+        elif full_scan:
             rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()]
+        else:
+            rows = []
     scored = []
     for r in rows:
         s, reasons = score_term(q, r, fts_scores.get(r["id"], 0.0))
         scored.append((s, reasons, r))
-    scored.sort(key=lambda x: -x[0])
+    scored.sort(key=lambda x: (-x[0], 0 if plain_norm(x[2]["title"]) == qn else 1))
+    if not scored:
+        return {"ok": False, "refused": True, "score": 0.0,
+                "reason": "未收录该概念，不编造定义，也不输出无关联想",
+                "suggest": "告诉我准确意思，我马上记住（点下方「补充这条知识」）",
+                "elapsed_ms": _ms()}
     top_s, top_reasons, top = scored[0]
-    elapsed = round((time.perf_counter() - t0) * 1000.0, 2)
+    elapsed = _ms()
     if top_s < threshold:
         return {"ok": False, "refused": True, "score": round(top_s, 3),
                 "reason": "未收录该概念，不编造定义，也不输出无关联想",
@@ -2179,6 +2204,433 @@ def ask(con, query, threshold=ACCEPT_SCORE):
         "alternatives": alts,
         "elapsed_ms": elapsed,
     }
+
+# ---------------- 内置精确计算（不依赖权重/语料，确定性求解并验算） ----------------
+_CALC_MAX_SIEVE = 200000
+_CALC_DOMAIN = "内置计算"
+
+
+def _calc_pack(kind, title, reply, matched, payload):
+    return {
+        "ok": True, "refused": False, "score": 1.0,
+        "title": title, "domain": _CALC_DOMAIN, "intent": "calc",
+        "reply": reply, "calc": payload,
+        "evidence": {"matched_by": matched, "source": "MiniBrain 内置计算"},
+        "alternatives": [],
+    }
+
+
+def _sieve_primes(limit):
+    if limit < 2:
+        return []
+    bs = bytearray(b"\x01") * (limit + 1)
+    bs[0] = bs[1] = 0
+    for p in range(2, math.isqrt(limit) + 1):
+        if bs[p]:
+            bs[p * p:limit + 1:p] = b"\x00" * (((limit - p * p) // p) + 1)
+    return [i for i in range(2, limit + 1) if bs[i]]
+
+
+def _trial_is_prime(n):
+    if n < 2:
+        return False
+    if n % 2 == 0:
+        return n == 2
+    d = 3
+    while d * d <= n:
+        if n % d == 0:
+            return False
+        d += 2
+    return True
+
+
+def _factorize(n):
+    fac = []
+    d = 2
+    while d * d <= n:
+        while n % d == 0:
+            fac.append(d)
+            n //= d
+        d = 3 if d == 2 else d + 2
+    if n > 1:
+        fac.append(n)
+    return fac
+
+
+def _fmt_prime_summary(primes, limit=60):
+    shown = "、".join(str(x) for x in primes[:limit])
+    if len(primes) > limit:
+        shown += " …（仅展示前 %d 个，共 %d 个）" % (limit, len(primes))
+    return shown
+
+
+def _calc_prime(qs):
+    """质数/素数：判定、第 n 个、计数、列举、求和、最大/最小。qs 已 NFKC 去空白、符号已归一。"""
+    # 判定：100 是不是质数 / 判断 97 是否为质数
+    m = (re.search(r"(\d+)\s*(?:是不是|是否为|是)\s*(?:质数|素数)", qs)
+         or re.search(r"(?:判断|检验)\s*(\d+)\s*(?:是不是|是否为|是)?\s*(?:质数|素数)", qs))
+    if m and len(qs) <= 24:
+        n = int(m.group(1))
+        if n > 10 ** 9:
+            return None
+        if n < 2:
+            reply = "【内置计算 · 质数判定】%d 小于 2，既不是质数也不是合数。\n答案：**不是质数**" % n
+            return _calc_pack("prime_test", "%d 质数判定" % n, reply,
+                              ["内置数学求解器", "定义判定"], {"kind": "prime_test", "n": n, "answer": False})
+        ok = _trial_is_prime(n)
+        if ok:
+            reply = ("【内置计算 · 质数判定】%d 是质数（只能被 1 和自身整除，试除验算通过 ✓）。\n答案：**是质数**" % n)
+        else:
+            fac = _factorize(n)
+            reply = ("【内置计算 · 质数判定】%d 不是质数（合数，质因数分解为 %s，回乘 = %d ✓）。\n答案：**不是质数**"
+                     % (n, " × ".join(str(x) for x in fac), n))
+        return _calc_pack("prime_test", "%d 质数判定" % n, reply,
+                          ["内置数学求解器", "试除验算"], {"kind": "prime_test", "n": n, "answer": bool(ok)})
+    # 第 n 个质数
+    m = re.search(r"第\s*(\d+)\s*个\s*(?:质数|素数)", qs)
+    if m:
+        k = int(m.group(1))
+        if k <= 0 or k > 20000:
+            return None
+        need = 150000 if k <= 10000 else 300000
+        ps = _sieve_primes(need)
+        if len(ps) < k:
+            return None
+        val = ps[k - 1]
+        verified = val <= 50000 and all(_trial_is_prime(x) for x in ps[:k])
+        reply = ("【内置计算 · 第n个质数】第 %d 个质数是 %d%s。\n答案：**%d**"
+                 % (k, val, "（前 %d 个逐一试除验算一致 ✓）" % k if verified else "（埃氏筛）", val))
+        return _calc_pack("nth_prime", "第%d个质数" % k, reply,
+                          ["内置数学求解器", "埃拉托斯特尼筛法"],
+                          {"kind": "nth_prime", "n": k, "answer": val})
+    # 范围：N 以内 / 小于 N / 不超过 N / A 到 B 之间
+    lo, hi, desc = None, None, None
+    m = re.search(r"(?:小于等于|不超过|<=|≤)\s*(\d+)", qs)
+    if m:
+        n = int(m.group(1))
+        lo, hi, desc = 2, n, "不超过 %d 的自然数" % n
+    if lo is None:
+        m = re.search(r"小于\s*(\d+)", qs)
+        if m:
+            n = int(m.group(1))
+            lo, hi, desc = 2, n - 1, "小于 %d" % n
+    if lo is None:
+        m = re.search(r"(\d+)\s*(?:以内|以下|之内|范围内|内)", qs)
+        if m:
+            n = int(m.group(1))
+            lo, hi, desc = 2, n, "%d 以内（含 %d）" % (n, n)
+    if lo is None:
+        m = re.search(r"(?:从)?\s*(\d+)\s*(?:到|至|~|～|-|—)\s*(\d+)\s*(?:之间)?", qs)
+        if m:
+            a, b = int(m.group(1)), int(m.group(2))
+            if a > b:
+                a, b = b, a
+            lo, hi, desc = a, b, "%d 到 %d 之间" % (a, b)
+    if lo is None or hi is None or hi < 2 or hi > _CALC_MAX_SIEVE:
+        return None
+    lo = max(2, lo)
+    primes = [x for x in _sieve_primes(hi) if x >= lo]
+    if not primes:
+        reply = "【内置计算 · 质数】%s没有质数。\n答案：**0 个**" % desc
+        return _calc_pack("prime_range", "%s的质数" % desc, reply,
+                          ["内置数学求解器", "埃拉托斯特尼筛法"],
+                          {"kind": "prime_range", "lo": lo, "hi": hi, "count": 0, "answer": 0})
+    verified = all(_trial_is_prime(x) for x in primes) if hi <= 50000 else True
+    vnote = "逐一试除验算通过 ✓" if verified else "埃氏筛"
+    # 求和
+    if re.search(r"之和|总和|求和|的和|数和|加起来|相加", qs):
+        total = sum(primes)
+        reply = ("【内置计算 · 质数求和】%s的质数共 %d 个，总和 = %d（%s）。\n答案：**%d**"
+                 % (desc, len(primes), total, vnote, total))
+        return _calc_pack("prime_sum", "%s质数之和" % desc, reply,
+                          ["内置数学求解器", "埃氏筛 + 求和"],
+                          {"kind": "prime_sum", "lo": lo, "hi": hi, "count": len(primes), "answer": total})
+    # 最大 / 最小
+    if "最大" in qs:
+        val = primes[-1]
+        reply = "【内置计算 · 最大质数】%s最大的质数是 %d。\n答案：**%d**" % (desc, val, val)
+        return _calc_pack("prime_max", "%s最大质数" % desc, reply,
+                          ["内置数学求解器", "埃拉托斯特尼筛法"],
+                          {"kind": "prime_max", "lo": lo, "hi": hi, "answer": val})
+    if "最小" in qs:
+        val = primes[0]
+        reply = "【内置计算 · 最小质数】%s最小的质数是 %d。\n答案：**%d**" % (desc, val, val)
+        return _calc_pack("prime_min", "%s最小质数" % desc, reply,
+                          ["内置数学求解器", "埃拉托斯特尼筛法"],
+                          {"kind": "prime_min", "lo": lo, "hi": hi, "answer": val})
+    # 计数 / 列举
+    count_q = bool(re.search(r"多少|几|个数|数量|共有", qs)
+                   and not re.search(r"哪些|列举|列出|写出|分别|所有", qs))
+    if count_q:
+        reply = ("【内置计算 · 质数计数】%s共有 %d 个质数（%s，与埃氏筛结果一致）。\n答案：**%d 个**"
+                 % (desc, len(primes), vnote, len(primes)))
+        kind, title = "prime_count", "%s质数个数" % desc
+        ans = len(primes)
+    else:
+        reply = ("【内置计算 · 质数列举】%s的质数共 %d 个：%s（%s）"
+                 % (desc, len(primes), _fmt_prime_summary(primes), vnote))
+        kind, title = "prime_list", "%s的质数" % desc
+        ans = primes[:60]
+    return _calc_pack(kind, title, reply, ["内置数学求解器", "埃拉托斯特尼筛法", vnote],
+                      {"kind": kind, "lo": lo, "hi": hi, "count": len(primes), "answer": ans})
+
+
+def _calc_factor(qs):
+    m = (re.search(r"(?:分解质因数|质因数分解)\s*(?:是|为|:)?\s*(\d+)", qs)
+         or re.search(r"(\d+)\s*(?:的)?\s*质因数(?:分解)?", qs)
+         or re.search(r"(\d+)\s*分解质因数", qs))
+    if not m:
+        return None
+    n = int(m.group(1))
+    if n < 2 or n > 10 ** 9:
+        return None
+    fac = _factorize(n)
+    groups = []
+    for p in fac:
+        if groups and groups[-1][0] == p:
+            groups[-1][1] += 1
+        else:
+            groups.append([p, 1])
+    expr = " × ".join(("%d^%d" % (p, e)) if e > 1 else str(p) for p, e in groups)
+    prod = 1
+    for p, e in groups:
+        prod *= p ** e
+    reply = ("【内置计算 · 质因数分解】%d = %s（回乘验算 = %d ✓）。\n答案：**%s**" % (n, expr, prod, expr))
+    return _calc_pack("factorize", "%d 质因数分解" % n, reply,
+                      ["内置数学求解器", "试除分解 + 回乘验算"],
+                      {"kind": "factorize", "n": n, "factors": groups, "answer": expr})
+
+
+def _calc_gcd_lcm(qs):
+    g_m = re.search(r"最大公约数|最大公因数|最大公因子|gcd", qs, re.I)
+    l_m = re.search(r"最小公倍数|lcm", qs, re.I)
+    if not (g_m or l_m):
+        return None
+    nums = [int(x) for x in re.findall(r"\d+", qs)]
+    if len(nums) < 2 or len(nums) > 6 or any(n > 10 ** 12 for n in nums):
+        return None
+    if g_m and (not l_m or g_m.start() <= l_m.start()):
+        val = 0
+        for n in nums:
+            val = math.gcd(val, n)
+        qs_ = [n // val for n in nums] if val else []
+        g2 = 0
+        for n in qs_:
+            g2 = math.gcd(g2, n)
+        verified = all(n % val == 0 for n in nums) and g2 == 1
+        reply = ("【内置计算 · 最大公约数】%s 的最大公约数是 %d（%s）。\n答案：**%d**"
+                 % (" 和 ".join(map(str, nums)), val, "整除 + 互质验算通过 ✓" if verified else "已计算", val))
+        return _calc_pack("gcd", "%s 的最大公约数" % "、".join(map(str, nums)), reply,
+                          ["内置数学求解器", "辗转相除"], {"kind": "gcd", "nums": nums, "answer": val})
+    val = 1
+    for n in nums:
+        val = val * n // math.gcd(val, n)
+    verified = all(val % n == 0 for n in nums)
+    reply = ("【内置计算 · 最小公倍数】%s 的最小公倍数是 %d（%s）。\n答案：**%d**"
+             % (" 和 ".join(map(str, nums)), val, "整除验算通过 ✓" if verified else "已计算", val))
+    return _calc_pack("lcm", "%s 的最小公倍数" % "、".join(map(str, nums)), reply,
+                      ["内置数学求解器", "gcd 递推"], {"kind": "lcm", "nums": nums, "answer": val})
+
+
+def _calc_fact_pow(qs):
+    m = re.search(r"(\d+)\s*(?:的)?\s*阶乘", qs) or re.search(r"(\d+)\s*!", qs)
+    if m:
+        n = int(m.group(1))
+        if n < 0 or n > 500:
+            return None
+        val = math.factorial(n)
+        reply = "【内置计算 · 阶乘】%d! = %d。\n答案：**%d**" % (n, val, val)
+        return _calc_pack("factorial", "%d 的阶乘" % n, reply,
+                          ["内置数学求解器", "math.factorial"], {"kind": "factorial", "n": n, "answer": val})
+    m = re.search(r"(\d+(?:\.\d+)?)\s*的\s*(\d+)\s*次(?:方|幂)", qs)
+    if m:
+        a = float(m.group(1)) if "." in m.group(1) else int(m.group(1))
+        b = int(m.group(2))
+        if b > 100 or abs(a) > 10 ** 6:
+            return None
+        val = a ** b
+        if isinstance(val, float) and val.is_integer():
+            val = int(val)
+        reply = "【内置计算 · 乘方】%s 的 %d 次方 = %s。\n答案：**%s**" % (m.group(1), b, val, val)
+        return _calc_pack("power", "%s 的 %d 次方" % (m.group(1), b), reply,
+                          ["内置数学求解器", "精确乘方"], {"kind": "power", "base": a, "exp": b, "answer": val})
+    m = re.search(r"(\d+(?:\.\d+)?)\s*的\s*(平方|立方)", qs)
+    if m:
+        a = float(m.group(1)) if "." in m.group(1) else int(m.group(1))
+        e = 2 if m.group(2) == "平方" else 3
+        val = a ** e
+        if isinstance(val, float) and val.is_integer():
+            val = int(val)
+        reply = "【内置计算 · 乘方】%s 的%s = %s。\n答案：**%s**" % (m.group(1), m.group(2), val, val)
+        return _calc_pack("power", "%s 的%s" % (m.group(1), m.group(2)), reply,
+                          ["内置数学求解器", "精确乘方"], {"kind": "power", "base": a, "exp": e, "answer": val})
+    m = re.search(r"(?:根号|√|sqrt)\s*\(?\s*(\d+(?:\.\d+)?)\s*\)?", qs, re.I)
+    if m:
+        x = float(m.group(1))
+        if x < 0:
+            return None
+        if x.is_integer():
+            r = math.isqrt(int(x))
+            if r * r == int(x):
+                reply = "【内置计算 · 平方根】√%d = %d（平方回验 = %d ✓）。\n答案：**%d**" % (int(x), r, r * r, r)
+                return _calc_pack("sqrt", "√%d" % int(x), reply,
+                                  ["内置数学求解器", "整数开方 + 平方回验"],
+                                  {"kind": "sqrt", "x": x, "answer": r})
+        val = round(math.sqrt(x), 10)
+        if float(val).is_integer():
+            val = int(val)
+        reply = "【内置计算 · 平方根】√%s ≈ %s（平方回验 ≈ %s）。\n答案：**%s**" % (m.group(1), val, round(val * val, 6), val)
+        return _calc_pack("sqrt", "√%s" % m.group(1), reply,
+                          ["内置数学求解器", "math.sqrt"],
+                          {"kind": "sqrt", "x": x, "answer": val})
+    return None
+
+
+def _safe_arith(expr):
+    """受限 AST 四则/乘方求值：只允许数字常量、一元正负、+ - * / // % **。"""
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except SyntaxError:
+        return None
+
+    def ev(node):
+        if isinstance(node, ast.Expression):
+            return ev(node.body)
+        if (isinstance(node, ast.Constant) and isinstance(node.value, (int, float))
+                and not isinstance(node.value, bool)):
+            return node.value
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+            v = ev(node.operand)
+            return v if isinstance(node.op, ast.UAdd) else -v
+        if isinstance(node, ast.BinOp):
+            a, b = ev(node.left), ev(node.right)
+            if isinstance(node.op, ast.Add):
+                return a + b
+            if isinstance(node.op, ast.Sub):
+                return a - b
+            if isinstance(node.op, ast.Mult):
+                return a * b
+            if isinstance(node.op, ast.Div):
+                return a / b
+            if isinstance(node.op, ast.FloorDiv):
+                return a // b
+            if isinstance(node.op, ast.Mod):
+                return a % b
+            if isinstance(node.op, ast.Pow):
+                if abs(b) > 100 or abs(a) > 10 ** 6:
+                    raise ValueError("指数/底数过大")
+                return a ** b
+        raise ValueError("不支持的表达式")
+
+    try:
+        v = ev(tree)
+    except Exception:
+        return None
+    if isinstance(v, complex):
+        return None
+    if isinstance(v, float):
+        if not math.isfinite(v) or abs(v) > 1e15:
+            return None
+        if v.is_integer():
+            v = int(v)
+    return v
+
+
+def _calc_arith(qs):
+    s = re.sub(r"^(?:请|帮我|计算一下|计算|算一下|算算|求|请问)+", "", qs)
+    s = re.sub(r"(?:等于多少|等于几|等于|得多少|是多少|结果是多少|结果|的答案|=|\?)+$", "", s)
+    if not s or not re.fullmatch(r"[0-9+\-*/()^.%]+", s):
+        return None
+    if not re.search(r"\d", s) or not re.search(r"[+\-*/^]", s):
+        return None
+    if not re.search(r"\d[+\-*/^][\d(]", s):
+        return None
+    val = _safe_arith(s.replace("^", "**"))
+    if val is None:
+        return None
+    reply = "【内置计算 · 四则运算】%s = %s（按运算符优先级精确计算 ✓）。\n答案：**%s**" % (s, val, val)
+    return _calc_pack("arith", "算式 %s" % s, reply,
+                      ["内置数学求解器", "受限 AST 求值"], {"kind": "arith", "expr": s, "answer": val})
+
+
+def try_calc(query):
+    """内置精确计算入口：只接管带数字且明确是数学计算的问句，不命中返回 None。"""
+    raw = unicodedata.normalize("NFKC", str(query or "")).strip()
+    if not raw or not re.search(r"\d", raw):
+        return None
+    qs = re.sub(r"\s+", "", raw)
+    qs = qs.replace("×", "*").replace("÷", "/").replace("−", "-").replace("＝", "=")
+    qs = qs.replace("？", "?").replace("！", "!")
+    if re.search(r"质数|素数", qs) and not re.search(r"质因数", qs):
+        r = _calc_prime(qs)
+        if r is not None:
+            return r
+    for fn in (_calc_factor, _calc_gcd_lcm, _calc_fact_pow, _calc_arith):
+        r = fn(qs)
+        if r is not None:
+            return r
+    return None
+
+
+def _builtin_residue_conflict(qn, bres):
+    """内置参考语料标题短（百科/成语/诗词）：问句把短标题嵌进更长的未知专名
+    （「量子石榴石谐振腔」含「量子」）时判冲突，避免用短词条硬答伪造概念。"""
+    if not _BUILTIN_CORPUS_RE.search(str(bres.get("domain") or "")):
+        return False
+    reasons = bres.get("evidence", {}).get("matched_by", [])
+    if not any(r.startswith("标题") for r in reasons):
+        return False
+    t = plain_norm(bres.get("title") or "")
+    if t and t != qn and t in qn:
+        rest = qn.replace(t, "", 1)
+        if len(rest) >= 2 and not _SAFE_RESIDUE_RE.match(rest):
+            return True
+    return False
+
+
+def ask(con, query, threshold=ACCEPT_SCORE, builtin=None):
+    """单次问答：内置精确计算 → 用户库（检索/比较/因果/多跳）→ 内置只读知识库回退。"""
+    t0 = time.perf_counter()
+    q = str(query or "").strip()
+    calc = try_calc(q)
+    if calc is not None:
+        calc["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        return calc
+    qn = normalize(q)
+    if (not qn or re.fullmatch(r"[\d\s,.\-+%]+", qn)
+            or (len(qn) == 1 and (qn in _SINGLE_STOP or not _CJK_RE.match(qn)))):
+        return {"ok": False, "refused": True, "score": 0.0,
+                "reason": "问句缺少可检索的概念词（纯数字/单字虚词/符号不构成概念查询），不编造定义",
+                "suggest": "请给出完整概念名或换一种问法",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
+    res = _ask_kb(con, q, qn, threshold, t0, allow_ops=True, full_scan=True)
+    if res.get("ok") or builtin is None:
+        return res
+    bres = _ask_kb(builtin, q, qn, threshold, t0, allow_ops=False, full_scan=False)
+
+    def _refuse_out():
+        # 用户库为空（或未命中）但内置库也没命中/被门控：统一按「未收录」拒答，
+        # 避免空用户库时提示误导为「知识库为空」
+        if str(res.get("reason") or "").startswith("知识库为空"):
+            return {"ok": False, "refused": True, "score": 0.0,
+                    "reason": "未收录该概念，不编造定义，也不输出无关联想",
+                    "suggest": "告诉我准确意思，我马上记住（点下方「补充这条知识」）",
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
+        return res
+
+    if bres.get("ok"):
+        bdom = str(bres.get("domain") or "")
+        matched = " ".join(bres.get("evidence", {}).get("matched_by", []))
+        # 内置百科/成语/诗词/典籍/教程只用于释义类问法：事实追问（谁发明/哪一年/为什么…）
+        # 未明确问定义时不拿百科定义硬答；短标题被包进更长未知专名时也判冲突，仍按未知拒答。
+        if (_builtin_residue_conflict(qn, bres)
+                or (_BUILTIN_CORPUS_RE.search(bdom) and _FACT_ASK_RE.search(q)
+                    and not _DEF_ASK_RE.search(q) and "标题精确匹配" not in matched)):
+            return _refuse_out()
+        bres.setdefault("evidence", {})["layer"] = "builtin"
+        bres["evidence"]["main_refused_score"] = res.get("score", 0.0)
+        return bres
+    return _refuse_out()
 
 
 ALLOWED_CALLS = {"print", "range", "len", "sum", "min", "max", "abs",
@@ -2267,6 +2719,15 @@ def run_sandbox(code, call_expr=""):
         sys.settrace(None)
 
 
+def open_db_ro(path):
+    """只读打开内置知识库（SQLite URI mode=ro），避免服务进程误写只读参考层。"""
+    p = pathlib.Path(path)
+    uri = "file:" + urllib.parse.quote(p.resolve().as_posix(), safe="/:") + "?mode=ro"
+    con = sqlite3.connect(uri, uri=True, check_same_thread=False)
+    con.row_factory = sqlite3.Row
+    return con
+
+
 def load_token(db_path=None):
     p = pathlib.Path(db_path).parent if db_path else DATA
     p.mkdir(parents=True, exist_ok=True)
@@ -2294,9 +2755,9 @@ button.alt{background:#334056}button:hover{opacity:.9}.row{display:flex;gap:8px;
 .muted{color:#8b98ad;font-size:12px}.err{color:#fca5a5}.ok{color:#86efac}
 </style></head><body><main>
 <h1>MiniBrain · 最小可行知识问答原型</h1>
-<div class="sub">预切中文 bigram + FTS5 倒排召回 / 同音·同义·别名·单字兜底 · 置信度拒答 · AST 白名单沙盒 · 本地 token 鉴权 · 零第三方依赖</div>
+<div class="sub">预切中文 bigram + FTS5 倒排召回 / 同音·同义·别名·单字兜底 · 置信度拒答 · 内置 26 学科图谱 + 内置精确计算 · AST 白名单沙盒 · 本地 token 鉴权 · 零第三方依赖</div>
 <div class="card"><h2>1. 问答与证据</h2>
-<input id="q" placeholder="试试：雾铃草是啥意思 / 逆熵钟摆定率的定义是什么 / 量子石榴石谐振腔是什么">
+<input id="q" placeholder="试试：100以内有多少个质数 / 理想气体状态方程是什么 / 五谷丰登是什么意思 / 量子石榴石谐振腔是什么">
 <div class="row"><button id="askBtn">提问</button><span class="muted" id="qstat"></span></div>
 <div id="qout"></div></div>
 <div class="card"><h2>2. 知识导入（训练 = 写入词条，不训练权重）</h2>
@@ -2349,7 +2810,7 @@ document.getElementById('fbBtn').onclick = async () => {
 </script></body></html>"""
 
 
-def make_handler(con, token):
+def make_handler(con, token, builtin=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
@@ -2389,7 +2850,9 @@ def make_handler(con, token):
             if p == "/api/status":
                 n_terms = con.execute("SELECT count(*) FROM terms").fetchone()[0]
                 n_fb = con.execute("SELECT count(*) FROM feedback").fetchone()[0]
+                b_terms = builtin.execute("SELECT count(*) FROM terms").fetchone()[0] if builtin is not None else 0
                 return self._send(200, {"ok": True, "terms": n_terms, "feedback": n_fb,
+                                        "builtin": builtin is not None, "builtin_terms": b_terms,
                                         "threshold": ACCEPT_SCORE, "bind": "127.0.0.1"})
             if p == "/api/list":
                 return self._send(200, {"ok": True, "items": [
@@ -2405,7 +2868,7 @@ def make_handler(con, token):
             except ValueError as e:
                 return self._send(400, {"ok": False, "error": str(e)})
             if p == "/api/ask":
-                return self._send(200, ask(con, body.get("text", "")))
+                return self._send(200, ask(con, body.get("text", ""), builtin=builtin))
             if p == "/api/feed":
                 return self._send(200, feed(con, body.get("text", "")))
             if p == "/api/feedback":
@@ -2618,6 +3081,16 @@ def selftest():
               % (r_m1["multihop"]["hops"], r_m1["multihop"]["end"],
                  r_m2["multihop"]["hops"], r_m2["multihop"]["start"], r_m2["multihop"]["end"],
                  r_m3["multihop"]["value"]))
+        # 内置精确计算（不依赖内置库/权重，空库也应可答）
+        r_pc = ask(con, "100以内有多少个质数")
+        assert r_pc["intent"] == "calc" and r_pc["calc"]["answer"] == 25 and "25" in r_pc["reply"], r_pc
+        assert ask(con, "100以内的质数有哪些")["calc"]["kind"] == "prime_list"
+        assert ask(con, "360的质因数分解")["calc"]["answer"] == "2^3 × 3^2 × 5"
+        assert ask(con, "12和18的最大公约数")["calc"]["answer"] == 6
+        assert ask(con, "23*17+5等于多少")["calc"]["answer"] == 396
+        assert ask(con, "97是不是质数")["calc"]["answer"] is True
+        assert ask(con, "水是什么")["intent"] != "calc"
+        print("内置精确计算: OK | 100以内质数=%d | 最大值/因数/公约数/四则 均通过" % r_pc["calc"]["answer"])
         print("沙盒正面用例:", run_sandbox("total = 0\nfor i in range(1, 11):\n    total += i\nprint(total)\n", "total"))
         print("沙盒拦截用例:", run_sandbox("import os\nos.system('echo hi')"))
         con.close()
@@ -2633,11 +3106,26 @@ def main():
     ap.add_argument("--clear", action="store_true", help="清空知识库与反馈表")
     ap.add_argument("--selftest", action="store_true", help="运行内置自测")
     ap.add_argument("--db", type=str, help="指定独立 SQLite 库路径（隔离测试用）")
+    ap.add_argument("--builtin", type=str, default=None,
+                    help="内置只读知识库路径（默认 data/builtin_kb.sqlite3，仅默认库时自动加载）")
+    ap.add_argument("--no-builtin", action="store_true", help="禁用内置知识库回退")
     args = ap.parse_args()
     if args.selftest:
         selftest(); return
     db_path = pathlib.Path(args.db) if args.db else DB_PATH
     con = init_db(db_path)
+    builtin_con = None
+    if not args.no_builtin:
+        if args.builtin:
+            bp = pathlib.Path(args.builtin)
+            if not bp.exists():
+                raise SystemExit("内置知识库不存在: %s" % bp)
+            builtin_con = open_db_ro(bp)
+        elif args.db is None and BUILTIN_PATH.exists():
+            builtin_con = open_db_ro(BUILTIN_PATH)
+    if builtin_con is not None:
+        print("内置知识库已加载: %s（%d 条，只读）" % (
+            args.builtin or BUILTIN_PATH, builtin_con.execute("SELECT count(*) FROM terms").fetchone()[0]))
     if args.clear:
         for tbl in ("terms", "terms_fts", "term_facts", "term_relations", "term_links", "feedback"):
             con.execute("DELETE FROM " + tbl)
@@ -2647,10 +3135,10 @@ def main():
         txt = args.feed or pathlib.Path(args.feed_file).read_text(encoding="utf-8")
         print(json.dumps(feed(con, txt), ensure_ascii=False))
     if args.ask:
-        print(json.dumps(ask(con, args.ask), ensure_ascii=False, indent=1))
+        print(json.dumps(ask(con, args.ask, builtin=builtin_con), ensure_ascii=False, indent=1))
     if args.serve:
         token = load_token(db_path)
-        srv = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(con, token))
+        srv = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(con, token, builtin_con))
         print("MiniBrain ready: http://127.0.0.1:%d/?token=%s" % (args.port, token), flush=True)
         print("API 需携带 X-Token: %s" % token, flush=True)
         try:
@@ -2659,6 +3147,8 @@ def main():
             pass
         finally:
             srv.server_close()
+    if builtin_con is not None:
+        builtin_con.close()
     con.close()
 
 

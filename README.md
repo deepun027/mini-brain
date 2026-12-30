@@ -7,6 +7,7 @@
 ```
 mini_brain/
   mini_brain.py          # 单文件原型：词条库、召回、打分、拒答、沙盒、HTTP 工作台
+  build_builtin_kb.py    # 从本地 Z-Hive 资产构建内置知识库 data/builtin_kb.sqlite3（需 Z-Hive 运行时）
   causal_seeds.json      # 人工校订的跨词条因果边（附原文证据句，重建不丢）
   feed_docs.py           # 把研习资料抽成结构化词条
   feed_math_master.py    # 解析 MATH-MASTER 公式 / 难题档案并入库
@@ -24,6 +25,8 @@ mini_brain/
     qa_fix_report.md     # 修复与回归报告
    lexicon_fix_verify.py  # 词典库（39,994 条 / 5398）修复验收
    lexicon_fix_report.md  # 词典库同步修复报告
+   builtin_kb_verify.py   # 内置知识库 + 内置精确计算验收（56 项）
+   builtin_kb_report.md   # 内置知识层落地报告
 ```
 
 ## 快速开始
@@ -31,10 +34,12 @@ mini_brain/
 ```bash
 cd mini_brain
 python mini_brain.py --selftest                 # 内置自测：19/19 命中 + 10/10 拒答
-python mini_brain.py --serve --port 5392        # 本地工作台 http://127.0.0.1:5392
+python mini_brain.py --serve --port 5392        # 本地工作台 http://127.0.0.1:5392（默认库自动挂载内置知识库）
+python mini_brain.py --ask "100以内有多少个质数"  # 内置精确计算，不依赖投喂
 python mini_brain.py --ask "贝叶斯公式是什么"
 python mini_brain.py --feed "星弦引擎：一种虚构的柔性计算架构，代号 XC-7。"
-python mini_brain.py --db data/your.sqlite3 --selftest   # 隔离库测试
+python mini_brain.py --db data/your.sqlite3 --selftest   # 隔离库测试（不自动挂内置库）
+python mini_brain.py --db data/your.sqlite3 --builtin data/builtin_kb.sqlite3 --ask "五谷丰登是什么意思"
 ```
 
 ## 核心设计
@@ -48,6 +53,8 @@ python mini_brain.py --db data/your.sqlite3 --selftest   # 隔离库测试
 7. **结构化事实与比较**：`term_facts` 从正文抽取数值/单位/年份并按属性归一；`compare` 支持多对象数值比较，缺属性直接拒答。
 8. **因果解释与多跳**：`term_relations` 抽显式/隐含因果句；`term_links` 关系图 + `causal_seeds.json` 人工校订边；`try_multihop` 支持根本原因链（≤3 跳）、两实体因果路径、属性跨跳与弱提及链（明确标注非因果）。
 9. **安全**：AST 白名单沙盒（禁 Import/Attribute/While/递归，步数熔断）；服务仅绑定 127.0.0.1 并校验 `X-Token`。
+10. **内置知识层（只读回退）**：`data/builtin_kb.sqlite3`（21,694 条，10.88 MB）含 26 学科总览、118 个概念支柱（115 图谱 + 3 种子）、百科 15,452 / 成语 4,798 / 诗词 319 / 典籍 895 / 教程 86。`ask()` 顺序为「内置精确计算 → 用户主库（含比较/因果/多跳）→ 内置库回退」；内置百科/成语/诗词/典籍/教程只答释义类问法，事实追问（谁发明/哪一年/为什么…）与「短标题嵌进未知专名」均不硬答；命中响带 `evidence.layer="builtin"`。
+11. **内置精确计算 `try_calc`**：质数计数/列举/求和/最大最小/第 n 个/判定（筛法 + 试除逐项验算）、质因数分解、最大公约数/最小公倍数、阶乘、乘方、平方根、受限 AST 四则运算；空库也可答，`intent="calc"`。
 
 ## 回归结果（2026-12-30）
 
@@ -59,10 +66,13 @@ python mini_brain.py --db data/your.sqlite3 --selftest   # 隔离库测试
 | 固化回归集 | 拒答 23/25（剩 2 条基线既有），命中 74/74，因果 9/9，主库多跳 7/7，合成库链式推理 18/18，幂等 OK |
 | 内部 QA 缺陷 | 25/25 已修复（P0 1 / P1 11 / P2 13），`qa_fix_verify.py` 25/25 PASS；回归与两批联网评测不退化 |
 | 词典库（5398） | 升级六表、39994 词条/FTS 一致、facts 177、relations/links 按词典域跳过；`lexicon_fix_verify.py` 35/35 PASS |
+| 内置知识层 | `builtin_kb.sqlite3` 21,694 条 / 10.88 MB；`builtin_kb_verify.py` 56/56 PASS（空库+内置命中 9/9、拒答门控 11/11、内置计算 21/21、主库优先与护栏 3/3）；既有回归与 5392/5398 HTTP 全部通过 |
 
 ## 说明
 
 - 所谓"训练"实为**知识导入**：写入结构化词条与倒排索引，不更新模型权重。
 - 因果解释依赖显式/隐含因果句式与人工校订边；多跳链路受真实语料覆盖限制，链式算法由 `_eval/synthetic_chain_suite.py` 合成库专项覆盖。
 - 词典域（中文维基词典 / HiveLexicon，如 5398 词典库）只做字词检索：保留 facts 抽取，**不建因果边与提及图、不做 compare/因果/多跳**；单字查询用 SQL `LIKE` 预筛 + 精确复核。
-- 运行时数据库与投喂语料不入库，请按 `feed_*.py` 脚本自行构建。
+- 内置库由本地 Z-Hive 资产只读抽取生成，运行时不需要 Z-Hive/torch；torch 小模型权重不移植（意图分流/计算由规则路由 + `try_calc` 替代）。
+- 定制独立库默认隔离、不自动挂内置库；需要时显式加 `--builtin data/builtin_kb.sqlite3`，`--no-builtin` 可关闭回退。
+- 运行时数据库与投喂语料不入库，请按 `feed_*.py` 脚本自行构建；内置库不入 Git，重建见 `build_builtin_kb.py`（需本地 Z-Hive 运行时与不入库的 `_zpak_read.py`）。
