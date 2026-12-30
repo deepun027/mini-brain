@@ -39,6 +39,7 @@ BASE = pathlib.Path(__file__).resolve().parent
 DATA = BASE / "data"
 DB_PATH = DATA / "mini_brain.sqlite3"
 BUILTIN_PATH = DATA / "builtin_kb.sqlite3"
+SEMANTIC_PATH = DATA / "semantic_kb.sqlite3"
 TOKEN_PATH = DATA / "token.txt"
 CAUSAL_SEED_PATH = BASE / "causal_seeds.json"
 ACCEPT_SCORE = 0.42
@@ -2103,70 +2104,77 @@ def try_multihop(con, q):
     }
 
 
-def _ask_kb(con, q, qn, threshold, t0, allow_ops=True, full_scan=True):
+def _ask_kb(con, q, qn, threshold, t0, allow_ops=True, full_scan=True, preset_row=None):
     """在单个知识库内检索作答；内置只读库调用时 allow_ops=False（不做 compare/因果/多跳），
-    full_scan=False（FTS 无候选时不再全表精排，避免 2 万条内置语料拒答路径变慢）。"""
+    full_scan=False（FTS 无候选时不再全表精排，避免 2 万条内置语料拒答路径变慢）。
+    preset_row 直接给已定位的词条行（语义纠错命中标题时跳过召回与比较/因果/多跳）。"""
     def _ms():
         return round((time.perf_counter() - t0) * 1000.0, 2)
     if not con.execute("SELECT 1 FROM terms LIMIT 1").fetchone():
         return {"ok": False, "refused": True, "score": 0.0,
                 "reason": "知识库为空，未收录该概念，不编造定义",
                 "suggest": "用 --feed 或「知识导入」添加：概念：定义", "elapsed_ms": _ms()}
-    if allow_ops:
-        cmp_res = try_compare(con, q)
-        if cmp_res is not None:
-            return cmp_res
-        mh_res = try_multihop(con, q)
-        if mh_res is not None:
-            return mh_res
-        cau_res = try_causal(con, q)
-        if cau_res is not None:
-            return cau_res
-    if len(qn) == 1:
-        # 单字兜底：只从标题 / 关键词 / 别名含该字的词条中取候选，不用长定义做证据；
-        # 标题以该字开头时只是复合词前缀（如「水」之于「水熊虫」），不算概念命中。
-        # 先用 SQL LIKE 按「可能的原字/同音字/同义词片段」预筛（4 万条词典库免全表归一化），
-        # 再用原条件精确复核，结果与全表扫描一致。
+    if preset_row is not None:
+        rows = [preset_row]
         fts_scores = {}
-        rows = []
-        needles = [qn]
-        for k in list(HOMO_MAP) + list(ALIAS_MAP):
-            if k != qn and qn in plain_norm(k):
-                needles.append(k)
-        likes, args = [], []
-        for nd in needles:
-            pat = "%" + nd.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            likes.append("(title LIKE ? ESCAPE '\\' OR keywords LIKE ? ESCAPE '\\'"
-                         " OR aliases LIKE ? ESCAPE '\\')")
-            args.extend([pat, pat, pat])
-        for r in con.execute("SELECT * FROM terms WHERE " + " OR ".join(likes), args).fetchall():
-            d = dict(r)
-            kws = [plain_norm(k) for k in (d["keywords"] or "").replace("、", ",").split(",") if k.strip()]
-            als = [plain_norm(k) for k in (_field(d, "aliases") or "").replace("、", ",").split(",") if k.strip()]
-            tn = plain_norm(d["title"])
-            if (qn == tn or qn in kws or qn in als
-                    or (qn in tn and not tn.startswith(qn))):
-                rows.append(d)
-        if not rows:
-            return {"ok": False, "refused": True, "score": 0.0,
-                    "reason": "未收录该概念，不编造定义，也不输出无关联想",
-                    "suggest": "告诉我准确意思，我马上记住（点下方「补充这条知识」）",
-                    "elapsed_ms": _ms()}
+        s0, r0 = score_term(q, preset_row, 0.0)
+        scored = [(s0, r0, preset_row)]
     else:
-        fts_scores = fts_candidates(con, qn, limit=(200 if full_scan else 100))
-        if fts_scores:
-            ids = list(fts_scores)
-            marks = ",".join("?" for _ in ids)
-            rows = [dict(r) for r in con.execute(
-                "SELECT * FROM terms WHERE id IN (%s)" % marks, ids)]
-        elif full_scan:
-            rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()]
-        else:
+        if allow_ops:
+            cmp_res = try_compare(con, q)
+            if cmp_res is not None:
+                return cmp_res
+            mh_res = try_multihop(con, q)
+            if mh_res is not None:
+                return mh_res
+            cau_res = try_causal(con, q)
+            if cau_res is not None:
+                return cau_res
+        if len(qn) == 1:
+            # 单字兜底：只从标题 / 关键词 / 别名含该字的词条中取候选，不用长定义做证据；
+            # 标题以该字开头时只是复合词前缀（如「水」之于「水熊虫」），不算概念命中。
+            # 先用 SQL LIKE 按「可能的原字/同音字/同义词片段」预筛（4 万条词典库免全表归一化），
+            # 再用原条件精确复核，结果与全表扫描一致。
+            fts_scores = {}
             rows = []
-    scored = []
-    for r in rows:
-        s, reasons = score_term(q, r, fts_scores.get(r["id"], 0.0))
-        scored.append((s, reasons, r))
+            needles = [qn]
+            for k in list(HOMO_MAP) + list(ALIAS_MAP):
+                if k != qn and qn in plain_norm(k):
+                    needles.append(k)
+            likes, args = [], []
+            for nd in needles:
+                pat = "%" + nd.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                likes.append("(title LIKE ? ESCAPE '\\' OR keywords LIKE ? ESCAPE '\\'"
+                             " OR aliases LIKE ? ESCAPE '\\')")
+                args.extend([pat, pat, pat])
+            for r in con.execute("SELECT * FROM terms WHERE " + " OR ".join(likes), args).fetchall():
+                d = dict(r)
+                kws = [plain_norm(k) for k in (d["keywords"] or "").replace("、", ",").split(",") if k.strip()]
+                als = [plain_norm(k) for k in (_field(d, "aliases") or "").replace("、", ",").split(",") if k.strip()]
+                tn = plain_norm(d["title"])
+                if (qn == tn or qn in kws or qn in als
+                        or (qn in tn and not tn.startswith(qn))):
+                    rows.append(d)
+            if not rows:
+                return {"ok": False, "refused": True, "score": 0.0,
+                        "reason": "未收录该概念，不编造定义，也不输出无关联想",
+                        "suggest": "告诉我准确意思，我马上记住（点下方「补充这条知识」）",
+                        "elapsed_ms": _ms()}
+        else:
+            fts_scores = fts_candidates(con, qn, limit=(200 if full_scan else 100))
+            if fts_scores:
+                ids = list(fts_scores)
+                marks = ",".join("?" for _ in ids)
+                rows = [dict(r) for r in con.execute(
+                    "SELECT * FROM terms WHERE id IN (%s)" % marks, ids)]
+            elif full_scan:
+                rows = [dict(r) for r in con.execute("SELECT * FROM terms").fetchall()]
+            else:
+                rows = []
+        scored = []
+        for r in rows:
+            s, reasons = score_term(q, r, fts_scores.get(r["id"], 0.0))
+            scored.append((s, reasons, r))
     scored.sort(key=lambda x: (-x[0], 0 if plain_norm(x[2]["title"]) == qn else 1))
     if not scored:
         return {"ok": False, "refused": True, "score": 0.0,
@@ -2588,8 +2596,9 @@ def _builtin_residue_conflict(qn, bres):
     return False
 
 
-def ask(con, query, threshold=ACCEPT_SCORE, builtin=None):
-    """单次问答：内置精确计算 → 用户库（检索/比较/因果/多跳）→ 内置只读知识库回退。"""
+def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None):
+    """单次问答：内置精确计算 → 用户库（检索/比较/因果/多跳）→ 语义泛化（同义/拼音/共现）
+    → 内置只读知识库回退。"""
     t0 = time.perf_counter()
     q = str(query or "").strip()
     calc = try_calc(q)
@@ -2603,10 +2612,22 @@ def ask(con, query, threshold=ACCEPT_SCORE, builtin=None):
                 "reason": "问句缺少可检索的概念词（纯数字/单字虚词/符号不构成概念查询），不编造定义",
                 "suggest": "请给出完整概念名或换一种问法",
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
+    # 语义前置：问句不是当前库标题、但能精确对上语料同义/拼音纠错时，直接给纠正结果，
+    # 避免先做全表精排（4 万条词典库的 OOV 查询会因此快很多），也避免被偶然的子串标题抢答。
+    pre = _try_semantic(con, q, qn, threshold, t0, semantic, allow_ops=False, full_scan=False,
+                        allow_related=False)
+    if pre is not None:
+        return pre
     res = _ask_kb(con, q, qn, threshold, t0, allow_ops=True, full_scan=True)
-    if res.get("ok") or builtin is None:
+    if res.get("ok") and _is_exact_hit(res):
         return res
-    bres = _ask_kb(builtin, q, qn, threshold, t0, allow_ops=False, full_scan=False)
+    # 主库只靠标题包含/正文间接命中时：共现近邻仅在主库无答案时兜底（同义/拼音前置已试过）
+    sres = _try_semantic(con, q, qn, threshold, t0, semantic, allow_ops=True, full_scan=True,
+                         allow_grounded=False, allow_related=not res.get("ok"))
+    if sres is not None:
+        return sres
+    if builtin is None:
+        return res
 
     def _refuse_out():
         # 用户库为空（或未命中）但内置库也没命中/被门控：统一按「未收录」拒答，
@@ -2618,18 +2639,46 @@ def ask(con, query, threshold=ACCEPT_SCORE, builtin=None):
                     "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
         return res
 
-    if bres.get("ok"):
-        bdom = str(bres.get("domain") or "")
-        matched = " ".join(bres.get("evidence", {}).get("matched_by", []))
+    def _builtin_pass(r):
+        if not r.get("ok"):
+            return False
+        bdom = str(r.get("domain") or "")
+        matched = " ".join(r.get("evidence", {}).get("matched_by", []))
+        if _builtin_residue_conflict(qn, r):
+            return False
         # 内置百科/成语/诗词/典籍/教程只用于释义类问法：事实追问（谁发明/哪一年/为什么…）
-        # 未明确问定义时不拿百科定义硬答；短标题被包进更长未知专名时也判冲突，仍按未知拒答。
-        if (_builtin_residue_conflict(qn, bres)
-                or (_BUILTIN_CORPUS_RE.search(bdom) and _FACT_ASK_RE.search(q)
-                    and not _DEF_ASK_RE.search(q) and "标题精确匹配" not in matched)):
-            return _refuse_out()
-        bres.setdefault("evidence", {})["layer"] = "builtin"
-        bres["evidence"]["main_refused_score"] = res.get("score", 0.0)
-        return bres
+        # 未明确问定义时不拿百科定义硬答
+        if (_BUILTIN_CORPUS_RE.search(bdom) and _FACT_ASK_RE.search(q)
+                and not _DEF_ASK_RE.search(q) and "标题精确匹配" not in matched):
+            return False
+        return True
+
+    def _as_builtin(r):
+        r.setdefault("evidence", {})["layer"] = "builtin"
+        r["evidence"]["main_refused_score"] = res.get("score", 0.0)
+        return r
+
+    bres = _ask_kb(builtin, q, qn, threshold, t0, allow_ops=False, full_scan=False)
+    b_ok = _builtin_pass(bres)
+    # 内置库的语义泛化：精确同义/拼音纠错可优先于非精确的内置词法结果；共现近邻仅在内置库无可用答案时兜底
+    bsem = _try_semantic(builtin, q, qn, threshold, t0, semantic, allow_ops=False, full_scan=False,
+                         allow_related=not b_ok)
+    if bsem is not None:
+        bsem_type = (bsem.get("semantic") or {}).get("type", "")
+        exact_builtin = b_ok and "标题精确匹配" in " ".join(
+            bres.get("evidence", {}).get("matched_by", []))
+        if bsem_type == "related":
+            if not b_ok:
+                return _as_builtin(bsem)
+        elif not exact_builtin:
+            return _as_builtin(bsem)
+    if b_ok:
+        if res.get("ok"):
+            # 主库只靠正文间接命中：若内置库有直接标题命中且置信度明显更高，改用内置库
+            if _is_direct_hit(bres) and float(bres.get("score", 0.0)) >= float(res.get("score", 0.0)) + 0.10:
+                return _as_builtin(bres)
+            return res
+        return _as_builtin(bres)
     return _refuse_out()
 
 
@@ -2728,6 +2777,302 @@ def open_db_ro(path):
     return con
 
 
+# ---------------- 语义泛化层（拼音容错 / 语料同义 / 共现近邻，只读参考库） ----------------
+class SemanticKB:
+    """data/semantic_kb.sqlite3 的只读封装：汉字拼音表、标题拼音键、语料同义别名、共现近邻。"""
+
+    def __init__(self, path):
+        self.path = pathlib.Path(path)
+        self.con = open_db_ro(path)
+        self._pinyin = None
+        self._related_terms = None
+
+    def pinyin_table(self):
+        if self._pinyin is None:
+            self._pinyin = {r["ch"]: r["py"] for r in self.con.execute("SELECT ch, py FROM pinyin")}
+        return self._pinyin
+
+    def related_terms(self):
+        if self._related_terms is None:
+            self._related_terms = [r[0] for r in self.con.execute("SELECT DISTINCT term FROM related")]
+        return self._related_terms
+
+    def close(self):
+        try:
+            self.con.close()
+        except Exception:
+            pass
+
+
+def open_semantic(path=None):
+    p = pathlib.Path(path) if path else SEMANTIC_PATH
+    if not p.exists():
+        return None
+    return SemanticKB(p)
+
+
+_SEM_DIRECT_REASONS = ("标题精确匹配", "标题包含", "别名精确匹配", "关键词/别名命中", "单字命中")
+_SEM_NEAR_MIN_SYL = 3
+_SEM_NEAR_MAX_SYL = 8
+
+
+def _is_direct_hit(res):
+    """命中理由里是否含标题/关键词/别名的直接证据（区别于仅靠正文 bigram 的间接命中）。"""
+    reasons = (res.get("evidence") or {}).get("matched_by") or []
+    return any(str(r).startswith(_SEM_DIRECT_REASONS) for r in reasons)
+
+
+def _is_exact_hit(res):
+    """问句与词条标题（或别名）完全一致：可信到不需要再做语义纠错。"""
+    reasons = (res.get("evidence") or {}).get("matched_by") or []
+    return any(str(r).startswith(("标题精确匹配", "别名精确匹配")) for r in reasons)
+
+
+def _sem_py_syllables(sem, text):
+    tbl = sem.pinyin_table()
+    out = []
+    for ch in text:
+        p = tbl.get(ch)
+        if not p:
+            return None
+        out.append(p)
+    return out
+
+
+def _syl_parts(syl):
+    for ini in ("zh", "ch", "sh"):
+        if syl.startswith(ini):
+            return ini, syl[len(ini):]
+    if syl and syl[0] in "bpmfdtnlgkhjqxrzcsyw":
+        return syl[0], syl[1:]
+    return "", syl
+
+
+def _syl_confusable(a, b):
+    """两个拼音音节是否像一个输入错别字：同韵母（j/q/x、平翘舌混淆）、同声母且仅前后鼻音之差、同长度/长度差一位。"""
+    ia, fa = _syl_parts(a)
+    ib, fb = _syl_parts(b)
+    if fa and fa == fb:
+        return True
+    if ia and ia == ib:
+        if fa == fb or fa + "g" == fb or fb + "g" == fa:
+            return True
+    if len(a) == len(b):
+        return sum(1 for x, y in zip(a, b) if x != y) == 1
+    s, l = (a, b) if len(a) < len(b) else (b, a)
+    if len(l) - len(s) != 1:
+        return False
+    i = j = diff = 0
+    while i < len(s) and j < len(l):
+        if s[i] == l[j]:
+            i += 1
+            j += 1
+        else:
+            diff += 1
+            j += 1
+            if diff > 1:
+                return False
+    return True
+
+
+def _sem_titles_at(sem, con, key, kind, limit=300):
+    """按拼音键取候选标题，并只保留当前知识库里真实存在的标题。"""
+    rows = sem.con.execute(
+        "SELECT title, py FROM title_py WHERE key=? AND kind=? LIMIT ?", (key, kind, limit)).fetchall()
+    if not rows:
+        return []
+    by_title = {}
+    for r in rows:
+        by_title.setdefault(r["title"], r["py"])
+    titles = list(by_title)
+    present = set()
+    for i in range(0, len(titles), 50):
+        chunk = titles[i:i + 50]
+        marks = ",".join("?" * len(chunk))
+        for r in con.execute("SELECT title FROM terms WHERE title IN (%s)" % marks, chunk):
+            present.add(r["title"])
+    return [(t, by_title[t]) for t in titles if t in present]
+
+
+def _sem_pinyin_candidates(sem, con, qn):
+    """同音（整词拼音一致）优先，其次单音节近音；歧义时宁可不纠。返回 [(mode, title)]。"""
+    if len(qn) < 2 or not all("\u4e00" <= c <= "\u9fff" for c in qn):
+        return []
+    syl = _sem_py_syllables(sem, qn)
+    if not syl:
+        return []
+    # 问句本身是任意库的已知词条标题（词典里查得到的真词），不当作错别字改写成同音词
+    if sem.con.execute("SELECT 1 FROM title_py WHERE title=? LIMIT 1", (qn,)).fetchone():
+        return []
+    key = " ".join(syl)
+    # 若候选标题在归一化后与问句一致（如 定→订 这类同音归一造成的表面差异），词法层本就会精确命中，
+    # 不算错别字，避免把正常精确命中改标成「拼音纠错」并降分
+    cand = [(t, py) for t, py in _sem_titles_at(sem, con, key, "exact") if normalize(t) != qn]
+    if len(cand) == 1:
+        return [("exact", cand[0][0])]
+    if len(cand) > 1:
+        return []
+    if not (_SEM_NEAR_MIN_SYL <= len(syl) <= _SEM_NEAR_MAX_SYL):
+        return []
+    near = {}
+    for i in range(len(syl)):
+        k = " ".join(syl[:i] + ["*"] + syl[i + 1:])
+        for title, py in _sem_titles_at(sem, con, k, "near", limit=120):
+            cs = py.split(" ")
+            if len(cs) != len(syl) or normalize(title) == qn:
+                continue
+            if all(cs[j] == syl[j] for j in range(len(syl)) if j != i) and _syl_confusable(syl[i], cs[i]):
+                near[title] = py
+    if len(near) == 1:
+        return [("near", next(iter(near)))]
+    return []
+
+
+def _sem_alias_paths(sem, con, qn, max_depth=2, max_paths=6):
+    """沿 alias 同义边做最多两跳 BFS，找能落到当前库标题上的路径。返回 [(score, path, kind)]。"""
+    found = []
+    visited = {qn}
+    frontier = [(qn, [], 1.0)]
+    for _depth in range(max_depth):
+        nxt = []
+        for skey, path, sc in frontier:
+            try:
+                rows = sem.con.execute(
+                    "SELECT canonical, kind, score FROM alias WHERE skey=? ORDER BY score DESC LIMIT 8",
+                    (skey,)).fetchall()
+            except sqlite3.OperationalError:
+                return []
+            for r in rows:
+                canon = r["canonical"]
+                if canon in visited:
+                    continue
+                visited.add(canon)
+                np = path + [canon]
+                nsc = min(sc, float(r["score"])) - 0.05 * len(np)
+                if con.execute("SELECT 1 FROM terms WHERE title=? LIMIT 1", (canon,)).fetchone():
+                    found.append((nsc, np, r["kind"]))
+                elif len(np) < max_depth:
+                    nsk = normalize(canon) or plain_norm(canon)
+                    if nsk and nsk not in visited:
+                        nxt.append((nsk, np, nsc))
+        frontier = nxt
+        if len(found) >= max_paths:
+            break
+    found.sort(key=lambda x: (-x[0], len(x[1])))
+    seen, out = set(), []
+    for sc, p, kind in found:
+        if p[-1] in seen:
+            continue
+        seen.add(p[-1])
+        out.append((round(sc, 3), p, kind))
+    return out[:max_paths]
+
+
+def _sem_related_candidates(sem, con, qn, limit=3):
+    """共现语义近邻：问句本身或其中占主导（≥60%）的已知词条的 Top 近邻，且近邻在当前库有词条。"""
+    if len(qn) < 2 or len(qn) > 12 or NUMERIC_RE.search(qn):
+        return []
+    if not all("\u4e00" <= c <= "\u9fff" for c in qn):
+        return []
+    try:
+        if sem.con.execute("SELECT 1 FROM related WHERE term=? LIMIT 1", (qn,)).fetchone():
+            surfaces = [qn]
+        else:
+            cands = [t for t in sem.related_terms()
+                     if len(t) >= 2 and t in qn and len(t) / len(qn) >= 0.6]
+            cands.sort(key=len, reverse=True)
+            surfaces = cands[:1]
+    except sqlite3.OperationalError:
+        return []
+    out = []
+    for t in surfaces:
+        rows = sem.con.execute(
+            "SELECT nbr, cooc, pmi FROM related WHERE term=? ORDER BY cooc DESC, pmi DESC LIMIT ?",
+            (t, limit * 3)).fetchall()
+        for r in rows:
+            if con.execute("SELECT 1 FROM terms WHERE title=? LIMIT 1", (r["nbr"],)).fetchone():
+                out.append((t, r["nbr"], int(r["cooc"]), float(r["pmi"])))
+                if len(out) >= limit:
+                    break
+        if out:
+            break
+    return out
+
+
+def _try_semantic(con, q, qn, threshold, t0, sem, allow_ops=True, full_scan=True,
+                  allow_grounded=True, allow_related=True):
+    """语义泛化回退：语料同义/别称 → 拼音同音/近音纠错 → 共现语义近邻。命中返回带标注的结果，否则 None。
+
+    纠错命中标题时直接按该标题词条构造答案（preset_row），不再走召回与比较/因果/多跳。
+    """
+    if sem is None:
+        return None
+
+    def _finish(res, typ, frm, to, label, cap, extra=None):
+        ev = res.setdefault("evidence", {})
+        ev["matched_by"] = [label] + list(ev.get("matched_by", []))
+        sem_ev = {"type": typ, "from": frm, "to": to, "label": label}
+        if extra:
+            sem_ev.update(extra)
+        ev["semantic"] = sem_ev
+        res["semantic"] = sem_ev
+        res["score"] = round(max(float(threshold), min(float(res.get("score", 0.0)), cap)), 3)
+        return res
+
+    def _builtin_blocked(res):
+        # 内置百科/成语/诗词/典籍/教程只用于释义类问法；语义纠错不得绕过该门控
+        bdom = str(res.get("domain") or "")
+        return bool(_BUILTIN_CORPUS_RE.search(bdom) and _FACT_ASK_RE.search(q) and not _DEF_ASK_RE.search(q))
+
+    def _answer_title(title):
+        row = con.execute("SELECT * FROM terms WHERE title=? LIMIT 1", (title,)).fetchone()
+        if not row:
+            return None
+        res = _ask_kb(con, title, normalize(title), threshold, t0, allow_ops=False, full_scan=False,
+                      preset_row=dict(row))
+        if not res.get("ok") or res.get("title") != title or _builtin_blocked(res):
+            return None
+        return res
+
+    # 问句本身就是当前库的词条标题：直接由词法精确命中回答，不做同义/拼音改写
+    is_exact_title = bool(con.execute("SELECT 1 FROM terms WHERE title=? LIMIT 1", (qn,)).fetchone())
+    if allow_grounded and not is_exact_title:
+        # 1) 语料学习的同义/别称（含两跳传递）
+        for sc, path, kind in _sem_alias_paths(sem, con, qn):
+            title = path[-1]
+            if normalize(title) == qn:
+                continue
+            res = _answer_title(title)
+            if res is None:
+                continue
+            label = "语义纠错(同义): %s → %s" % (qn, title)
+            return _finish(res, "alias", qn, title, label, 0.90,
+                           {"kind": kind, "path": path, "score": sc})
+
+        # 2) 拼音同音（整词） / 单音节近音纠错
+        for mode, title in _sem_pinyin_candidates(sem, con, qn):
+            res = _answer_title(title)
+            if res is None:
+                continue
+            label = "语义纠错(拼音): %s → %s" % (qn, title)
+            return _finish(res, "pinyin_" + mode, qn, title, label, 0.90, {"mode": mode})
+
+    # 3) 共现语义近邻（最后兜底：只在当前库没有任何可答结果时启用）
+    if allow_related:
+        for surface, nbr, cooc, pmi in _sem_related_candidates(sem, con, qn):
+            res = _answer_title(nbr)
+            if res is None or not _is_direct_hit(res):
+                continue
+            label = "语义近邻: %s ≈ %s（语料共现，非严格同义）" % (surface, nbr)
+            res = _finish(res, "related", surface, nbr, label, 0.75,
+                          {"surface": surface, "cooc": cooc, "pmi": round(pmi, 2),
+                           "note": "共现关联，非严格同义"})
+            res["reply"] = "（语义近邻：%s ≈ %s，语料共现相关，非严格同义）\n%s" % (
+                surface, nbr, res.get("reply", ""))
+            return res
+    return None
+
+
 def load_token(db_path=None):
     p = pathlib.Path(db_path).parent if db_path else DATA
     p.mkdir(parents=True, exist_ok=True)
@@ -2755,7 +3100,7 @@ button.alt{background:#334056}button:hover{opacity:.9}.row{display:flex;gap:8px;
 .muted{color:#8b98ad;font-size:12px}.err{color:#fca5a5}.ok{color:#86efac}
 </style></head><body><main>
 <h1>MiniBrain · 最小可行知识问答原型</h1>
-<div class="sub">预切中文 bigram + FTS5 倒排召回 / 同音·同义·别名·单字兜底 · 置信度拒答 · 内置 26 学科图谱 + 内置精确计算 · AST 白名单沙盒 · 本地 token 鉴权 · 零第三方依赖</div>
+<div class="sub">预切中文 bigram + FTS5 倒排召回 / 同音·同义·别名·单字兜底 · 置信度拒答 · 语义泛化（拼音纠错·语料同义·共现近邻） · 内置 26 学科图谱 + 内置精确计算 · AST 白名单沙盒 · 本地 token 鉴权 · 零第三方依赖</div>
 <div class="card"><h2>1. 问答与证据</h2>
 <input id="q" placeholder="试试：100以内有多少个质数 / 理想气体状态方程是什么 / 五谷丰登是什么意思 / 量子石榴石谐振腔是什么">
 <div class="row"><button id="askBtn">提问</button><span class="muted" id="qstat"></span></div>
@@ -2810,7 +3155,7 @@ document.getElementById('fbBtn').onclick = async () => {
 </script></body></html>"""
 
 
-def make_handler(con, token, builtin=None):
+def make_handler(con, token, builtin=None, semantic=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
@@ -2853,6 +3198,7 @@ def make_handler(con, token, builtin=None):
                 b_terms = builtin.execute("SELECT count(*) FROM terms").fetchone()[0] if builtin is not None else 0
                 return self._send(200, {"ok": True, "terms": n_terms, "feedback": n_fb,
                                         "builtin": builtin is not None, "builtin_terms": b_terms,
+                                        "semantic": semantic is not None,
                                         "threshold": ACCEPT_SCORE, "bind": "127.0.0.1"})
             if p == "/api/list":
                 return self._send(200, {"ok": True, "items": [
@@ -2868,7 +3214,7 @@ def make_handler(con, token, builtin=None):
             except ValueError as e:
                 return self._send(400, {"ok": False, "error": str(e)})
             if p == "/api/ask":
-                return self._send(200, ask(con, body.get("text", ""), builtin=builtin))
+                return self._send(200, ask(con, body.get("text", ""), builtin=builtin, semantic=semantic))
             if p == "/api/feed":
                 return self._send(200, feed(con, body.get("text", "")))
             if p == "/api/feedback":
@@ -3109,6 +3455,9 @@ def main():
     ap.add_argument("--builtin", type=str, default=None,
                     help="内置只读知识库路径（默认 data/builtin_kb.sqlite3，仅默认库时自动加载）")
     ap.add_argument("--no-builtin", action="store_true", help="禁用内置知识库回退")
+    ap.add_argument("--semantic", type=str, default=None,
+                    help="语义泛化层路径（默认 data/semantic_kb.sqlite3，存在即自动加载）")
+    ap.add_argument("--no-semantic", action="store_true", help="禁用语义泛化层")
     args = ap.parse_args()
     if args.selftest:
         selftest(); return
@@ -3123,9 +3472,20 @@ def main():
             builtin_con = open_db_ro(bp)
         elif args.db is None and BUILTIN_PATH.exists():
             builtin_con = open_db_ro(BUILTIN_PATH)
+    semantic_kb = None
+    if not args.no_semantic:
+        if args.semantic:
+            sp = pathlib.Path(args.semantic)
+            if not sp.exists():
+                raise SystemExit("语义泛化库不存在: %s" % sp)
+            semantic_kb = open_semantic(sp)
+        else:
+            semantic_kb = open_semantic(SEMANTIC_PATH)
     if builtin_con is not None:
         print("内置知识库已加载: %s（%d 条，只读）" % (
             args.builtin or BUILTIN_PATH, builtin_con.execute("SELECT count(*) FROM terms").fetchone()[0]))
+    if semantic_kb is not None:
+        print("语义泛化层已加载: %s（只读）" % semantic_kb.path)
     if args.clear:
         for tbl in ("terms", "terms_fts", "term_facts", "term_relations", "term_links", "feedback"):
             con.execute("DELETE FROM " + tbl)
@@ -3135,10 +3495,12 @@ def main():
         txt = args.feed or pathlib.Path(args.feed_file).read_text(encoding="utf-8")
         print(json.dumps(feed(con, txt), ensure_ascii=False))
     if args.ask:
-        print(json.dumps(ask(con, args.ask, builtin=builtin_con), ensure_ascii=False, indent=1))
+        print(json.dumps(ask(con, args.ask, builtin=builtin_con, semantic=semantic_kb),
+                         ensure_ascii=False, indent=1))
     if args.serve:
         token = load_token(db_path)
-        srv = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(con, token, builtin_con))
+        srv = ThreadingHTTPServer(("127.0.0.1", args.port),
+                                  make_handler(con, token, builtin_con, semantic_kb))
         print("MiniBrain ready: http://127.0.0.1:%d/?token=%s" % (args.port, token), flush=True)
         print("API 需携带 X-Token: %s" % token, flush=True)
         try:
@@ -3147,6 +3509,8 @@ def main():
             pass
         finally:
             srv.server_close()
+    if semantic_kb is not None:
+        semantic_kb.close()
     if builtin_con is not None:
         builtin_con.close()
     con.close()

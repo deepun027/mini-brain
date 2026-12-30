@@ -12,6 +12,7 @@
 # 运行时数据库（可由投喂脚本重建，不入库）
 mini_brain/data/*.sqlite3
 mini_brain/data/*.sqlite3-*
+mini_brain/data/cache/
 mini_brain/_eval/*.sqlite3
 mini_brain/_eval/*.sqlite3-*
 
