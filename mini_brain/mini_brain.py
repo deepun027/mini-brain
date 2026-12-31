@@ -42,6 +42,7 @@ DB_PATH = DATA / "mini_brain.sqlite3"
 BUILTIN_PATH = DATA / "builtin_kb.sqlite3"
 SEMANTIC_PATH = DATA / "semantic_kb.sqlite3"
 VECTOR_PATH = DATA / "vector_kb.sqlite3"
+NEURAL_PATH = DATA / "neural_kb.sqlite3"
 TOKEN_PATH = DATA / "token.txt"
 CAUSAL_SEED_PATH = BASE / "causal_seeds.json"
 ACCEPT_SCORE = 0.42
@@ -2699,6 +2700,124 @@ def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, 
     return _refuse_out()
 
 
+# ---------------- P0 多步问答规划（复合问句拆成子问句序列 → 逐步求解 → 汇总） ----------------
+_PLAN_MAX_STEPS = 4
+_PLAN_Q_RE = re.compile(
+    r"是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么|怎样|如何|哪些|哪个|哪一个|哪种|多少|什么|谁|吗")
+_PLAN_Q_END_RE = re.compile(
+    r"(?:是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么样|怎么|怎样|如何|哪些|哪个|哪一个|哪种|"
+    r"多少|谁|吗|呢|是不是|有什么|有哪些|有啥)[?？\s]*$")
+_PLAN_TAIL_FOLLOW_RE = re.compile(
+    r"^(?:那|那么|还有|另外|以及)?(?:它|它们|这个|那个|这种|这类|该|此)?"
+    r"(?:有什么|有哪些|有啥|为什么|为啥|怎么|怎样|如何|是什么|是啥|什么意思|啥意思|能不能|可不可以|是否)")
+
+
+def _plan_parts(raw):
+    """把复合问句拆成 [(子问句, 关系)]；单问句或不确定时不拆，返回 []。
+    只做保守触发：①「…分别是什么」并列列举；② 多句标点（？。；！换行）切分；
+    ③ 逗号后接省略/追问句（「X 是什么，有什么用途」）。"""
+    s = str(raw or "").strip()
+    if not s or len(s) > 120:
+        return []
+    m = re.match(r"^(.{2,30}?)的([^，。？?的和与及]{1,10})和([^，。？?的和与及]{1,10})"
+                 r"分别(?:是什么|是啥|指什么|指啥|有哪些)[?？]?$", s)
+    if m:
+        ent, a1, a2 = m.group(1).strip(), m.group(2).strip(), m.group(3).strip()
+        if ent and a1 and a2 and a1 != a2:
+            return [("%s的%s是什么" % (ent, a1), "分别"), ("%s的%s是什么" % (ent, a2), "分别")]
+    m = re.match(r"^(.{2,30}?)和(.{2,30}?)分别(?:是什么|是啥|有什么|指什么|有哪些)[?？]?$", s)
+    if m:
+        e1, e2 = m.group(1).strip(), m.group(2).strip()
+        if e1 and e2 and normalize(e1) != normalize(e2):
+            return [("%s是什么" % e1, "分别"), ("%s是什么" % e2, "分别")]
+    # 多句切分：先按 ？/！/换行（强问句信号）；再按 。/；（要求每段都以疑问词收尾，
+    # 避免把定义正文里的分号/句号误当成新问句，如「A；B是什么」的完形问法）
+    for pat, strict in ((r"[?？！!\n]+", False), (r"[。；;]+", True)):
+        clauses = [c.strip(" \t\r\n，,、") for c in re.split(pat, s)]
+        clauses = [c for c in clauses if c]
+        if 2 <= len(clauses) <= _PLAN_MAX_STEPS and all(len(c) >= 2 for c in clauses):
+            if strict:
+                if all(_PLAN_Q_END_RE.search(c) for c in clauses):
+                    return [(c, "sentence") for c in clauses]
+            elif all(_PLAN_Q_RE.search(c) for c in clauses):
+                return [(c, "sentence") for c in clauses]
+    # 逗号后接省略追问：首段必须以疑问词收尾，后续段以省略/追问句式开头
+    ps = [c.strip() for c in re.split(r"[，,]", s) if c.strip()]
+    if 2 <= len(ps) <= _PLAN_MAX_STEPS and all(len(c) >= 2 for c in ps):
+        tail_ok = all(_PLAN_TAIL_FOLLOW_RE.search(ps[i]) or _ctx_is_bare_followup(ps[i])
+                      for i in range(1, len(ps)))
+        if tail_ok and _PLAN_Q_END_RE.search(ps[0]):
+            return [(c, "followup") for c in ps]
+    return []
+
+
+def _ask_plan(con, raw, parts, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None,
+              topic=None):
+    """多步求解：逐个执行子问句（维护局部主题用于解析「它/为什么/有什么特征」式省略），
+    汇总成分步答案；任一步命中即 ok，未命中的步骤显式标注「不编造」。"""
+    t0 = time.perf_counter()
+    steps, answers = [], []
+    local_topic = topic or None
+    layers = set()
+    n_ok = 0
+    for i, (part, rel) in enumerate(parts, 1):
+        subq = part
+        resolved_from = None
+        if local_topic:
+            hit = _ctx_resolve(part, local_topic)
+            if hit:
+                nq, kind = hit
+                if nq and nq.strip() != part:
+                    subq = nq
+                    resolved_from = {"kind": kind, "from": part, "resolved": nq, "topic": local_topic}
+        r = _ask_inner(con, subq, threshold, builtin=builtin, semantic=semantic, vector=vector)
+        ok = bool(r.get("ok"))
+        n_ok += int(ok)
+        title = str(r.get("title") or "")
+        intent = str(r.get("intent") or "")
+        if ok and title and intent in ("definition", "fact", "") and " vs " not in title \
+                and "→" not in title and "->" not in title:
+            local_topic = title
+        layer = (r.get("evidence") or {}).get("layer") or ""
+        if layer:
+            layers.add(layer)
+        st = {"n": i, "query": part, "resolved": subq if subq != part else "", "relation": rel,
+              "ok": ok, "title": title, "score": round(float(r.get("score", 0.0) or 0.0), 3),
+              "intent": intent, "semantic": (r.get("semantic") or {}).get("type", ""),
+              "refused": bool(r.get("refused"))}
+        if resolved_from:
+            st["context"] = resolved_from
+        steps.append(st)
+        answers.append((st, r))
+    ok_answers = [r for st, r in answers if st["ok"]]
+    basis = "多步分解: %s → %s" % (raw, " | ".join(p for p, _ in parts))
+    if ok_answers:
+        lines = ["【多步问答 · %d 步】" % len(steps)]
+        for st, r in answers:
+            head = "①②③④"[st["n"] - 1] if st["n"] <= 4 else "%d." % st["n"]
+            if st["ok"]:
+                note = ("（按上文解析为「%s」）" % st["resolved"]) if st["resolved"] else ""
+                lines.append("%s %s%s" % (head, st["query"], note))
+                lines.append(str(r.get("reply") or "").strip())
+            else:
+                lines.append("%s %s → 未收录/未命中（不编造）" % (head, st["query"]))
+        res = {"ok": True, "title": "多步问答(%d步)" % len(steps), "intent": "plan",
+               "domain": "多步推理", "reply": "\n".join(lines),
+               "score": round(max(float(r.get("score", 0.0) or 0.0) for r in ok_answers), 3),
+               "evidence": {"matched_by": [basis], "layer": "+".join(sorted(layers)) or "plan",
+                            "plan": steps},
+               "plan": {"n": len(steps), "n_ok": n_ok, "steps": steps}}
+    else:
+        res = {"ok": False, "refused": True, "score": 0.0, "intent": "plan",
+               "reason": "复合问句的各子问题均未命中，不编造答案",
+               "suggest": "试着把其中一个子问题单独提问，或补充相关词条",
+               "evidence": {"matched_by": [basis], "layer": "+".join(sorted(layers)) or "plan",
+                            "plan": steps},
+               "plan": {"n": len(steps), "n_ok": 0, "steps": steps}}
+    res["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+    return res
+
+
 def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None, session=None):
     """对外问答入口。session=None 为单轮问答（旧行为完全不变）；传入 Session 时启用多轮会话上下文：
     记录每轮问答主题，并在后续「它/为什么/有什么特征/和X比哪个大」等指代或省略追问时，
@@ -2715,7 +2834,12 @@ def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=
                 if nq and nq.strip() != raw:
                     q = nq
                     ctx = {"kind": kind, "from": raw, "resolved": nq, "topic": topic}
-    res = _ask_inner(con, q, threshold, builtin=builtin, semantic=semantic, vector=vector)
+    parts = _plan_parts(q)
+    if len(parts) > 1:
+        res = _ask_plan(con, q, parts, threshold, builtin=builtin, semantic=semantic,
+                        vector=vector, topic=(session.last_topic() if session is not None else None))
+    else:
+        res = _ask_inner(con, q, threshold, builtin=builtin, semantic=semantic, vector=vector)
     if session is not None:
         res["session"] = session.sid
         res["turn"] = session.add(raw, res, resolved_query=(q if ctx else None), ctx=ctx)
@@ -3218,6 +3342,15 @@ class VectorKB:
         self._vocab = {}
         self._trie = {}
         self._titles = {}
+        self.neural = None
+
+    def enable_neural(self, path=None):
+        """挂载神经向量层（P1）：启用后 `_vec_search` 改用预训练句向量打分，词表/倒排/覆盖率仍复用本库。"""
+        p = pathlib.Path(path) if path else NEURAL_PATH
+        if not p.exists():
+            return False
+        self.neural = NeuralKB(p)
+        return True
 
     def _ensure(self):
         if self._loaded:
@@ -3256,17 +3389,64 @@ class VectorKB:
             pass
 
 
-def open_vector(path=None):
+def open_vector(path=None, neural=False, neural_path=None):
     p = pathlib.Path(path) if path else VECTOR_PATH
     if not p.exists():
         return None
-    return VectorKB(p)
+    vkb = VectorKB(p)
+    if neural:
+        vkb.enable_neural(neural_path)
+    return vkb
+
+
+class NeuralKB:
+    """data/neural_kb.sqlite3 只读封装：预训练中文句向量（bge-small-zh-v1.5，512 维，int8 每行 scale）。
+    离线构建、运行期只查表：vocab 表给查询词逐词向量，docs 表给篇句向量；纯 Python 整数点积。"""
+
+    def __init__(self, path):
+        self.path = pathlib.Path(path)
+        self.con = open_db_ro(path)
+        meta = dict(self.con.execute("SELECT k, v FROM meta").fetchall())
+        self.dim = int(meta.get("dim") or 0)
+        self.model = meta.get("model", "")
+        self.n_docs = int(meta.get("docs") or 0)
+        self._tokens = None
+
+    def tokens(self):
+        if self._tokens is None:
+            d = {}
+            for term, df, idf, blob, scale in self.con.execute(
+                    "SELECT term, df, idf, vec, scale FROM vocab"):
+                d[term] = (int(df), float(idf), blob, float(scale))
+            self._tokens = d
+        return self._tokens
+
+    def doc_vecs(self, titles):
+        out = {}
+        ts = list(titles)
+        for i in range(0, len(ts), 400):
+            chunk = ts[i:i + 400]
+            marks = ",".join("?" * len(chunk))
+            for r in self.con.execute(
+                    "SELECT title, vec, scale FROM docs WHERE title IN (%s)" % marks, chunk):
+                if r["title"] not in out:
+                    out[r["title"]] = (r["vec"], float(r["scale"]))
+        return out
+
+    def close(self):
+        try:
+            self.con.close()
+        except Exception:
+            pass
 
 
 def _vec_search(vkb, q, present=None, topn=4):
     """向量检索：查询句向量（idf 加权，OOV 做有限同义词林扩展）× 文档句向量余弦，
     覆盖率 = 查询实词（含低频实词精确命中）的 idf 覆盖比例，综合分 = 0.45*cos + 0.55*覆盖率。
-    返回 (tokens, [(综合分, cos, 覆盖率, title, lib)]，按综合分降序、同标题去重)。"""
+    返回 (tokens, [(综合分, cos, 覆盖率, title, lib)]，按综合分降序、同标题去重)。
+    若 VectorKB 已挂载神经向量层（P1），改用 512 维预训练句向量打分（见 _vec_search_neural）。"""
+    if getattr(vkb, "neural", None) is not None:
+        return _vec_search_neural(vkb, q, present, topn)
     vocab, trie = vkb._ensure()
     toks, seen = [], set()
     for t in _vec_tokenize(q, trie):
@@ -3354,9 +3534,121 @@ def _vec_search(vkb, q, present=None, topn=4):
     return toks, out
 
 
-def _vec_gate(toks, cand):
+def _vec_search_neural(vkb, q, present=None, topn=4):
+    """P1 神经向量检索：查询词查表得到 512 维句向量（idf 加权池化）× 篇句向量余弦；
+    覆盖率沿用词表倒排（精确命中/低频实词/同义扩展）统计；综合分 = 0.45*cos + 0.55*覆盖率。
+    候选先按覆盖率权重截断到 400 个再算点积，避免常见词候选上千时纯 Python 点积过慢。"""
+    nk = vkb.neural
+    vocab, trie = vkb._ensure()
+    toks, seen = [], set()
+    for t in _vec_tokenize(q, trie):
+        if t not in seen:
+            seen.add(t)
+            toks.append(t)
+    if not toks or nk.dim <= 0:
+        return toks, []
+    dim = nk.dim
+    tokv = nk.tokens()
+    qv = [0.0] * dim
+    wsum = 0.0
+    total_w = 0.0
+    cands = {}
+    for t in toks:
+        ent = vocab.get(t)
+        w = ent[1] if ent else (math.log(vkb.n_docs + 1.0) + 0.5)
+        total_w += w
+        nt = tokv.get(t)
+        if nt is not None and nt[2] is not None:
+            a = array.array("b")
+            a.frombytes(nt[2])
+            sc = w * nt[3]
+            for i in range(dim):
+                qv[i] += sc * a[i]
+            wsum += w
+            if ent is not None:
+                for (d,) in vkb.con.execute("SELECT doc FROM doc_terms WHERE tid=?", (ent[3],)):
+                    cands[d] = cands.get(d, 0.0) + w
+        elif ent is not None:
+            # 低频实词没有独立神经词向量（极少见）：只参与覆盖率与候选召回
+            for (d,) in vkb.con.execute("SELECT doc FROM doc_terms WHERE tid=?", (ent[3],)):
+                cands[d] = cands.get(d, 0.0) + w
+        else:
+            ds = {}
+            rows = vkb.con.execute(
+                "SELECT nbr, sim FROM nbr WHERE term=? ORDER BY sim DESC LIMIT 3", (t,)).fetchall()
+            for r in rows:
+                e2 = vocab.get(r[0])
+                n2 = tokv.get(r[0])
+                if e2 is None or n2 is None or n2[2] is None:
+                    continue
+                ww = 0.7 * float(r[1])
+                a = array.array("b")
+                a.frombytes(n2[2])
+                sc = w * ww * n2[3]
+                for i in range(dim):
+                    qv[i] += sc * a[i]
+                wsum += w * ww
+                for (d,) in vkb.con.execute("SELECT doc FROM doc_terms WHERE tid=?", (e2[3],)):
+                    s = w * ww
+                    if s > ds.get(d, 0.0):
+                        ds[d] = s
+            for d, s in ds.items():
+                cands[d] = cands.get(d, 0.0) + s
+    if not cands or total_w <= 0:
+        return toks, []
+    nrm = math.sqrt(sum(x * x for x in qv)) if wsum > 0 else 0.0
+    if nrm > 1e-9:
+        qv = [x / nrm for x in qv]
+    if len(cands) > 400:
+        items = sorted(cands.items(), key=lambda kv: (-kv[1], kv[0]))[:400]
+    else:
+        items = list(cands.items())
+    ids = [d for d, _ in items]
+    meta = {}
+    for i in range(0, len(ids), 400):
+        chunk = ids[i:i + 400]
+        marks = ",".join("?" * len(chunk))
+        for r in vkb.con.execute("SELECT id, lib, title FROM docs WHERE id IN (%s)" % marks, chunk):
+            meta[r["id"]] = (r["lib"], r["title"])
+    want = sorted({meta[d][1] for d in ids if d in meta
+                   and (present is None or meta[d][1] in present)})
+    dvecs = nk.doc_vecs(want) if want else {}
+    scored = []
+    for d, cw in items:
+        m = meta.get(d)
+        if m is None:
+            continue
+        lib, title = m
+        if present is not None and title not in present:
+            continue
+        cov = min(1.0, cw / total_w)
+        cos = 0.0
+        dv = dvecs.get(title)
+        if dv is not None and nrm > 1e-9 and len(dv[0]) == dim:
+            a = array.array("b")
+            a.frombytes(dv[0])
+            s = 0.0
+            for i in range(dim):
+                s += qv[i] * a[i]
+            cos = s * dv[1]
+        sc = 0.45 * cos + 0.55 * cov
+        scored.append((sc, cos, cov, title, lib))
+    scored.sort(reverse=True)
+    out, seen_t = [], set()
+    for sc, cos, cov, title, lib in scored:
+        if title in seen_t:
+            continue
+        seen_t.add(title)
+        out.append((sc, cos, cov, title, lib))
+        if len(out) >= topn:
+            break
+    return toks, out
+
+
+def _vec_gate(toks, cand, neural=False):
     """向量候选统一护栏：query 至少 2 个实词；覆盖率下限按实词数（≤2 词 0.85 / 3 词 0.75 / ≥4 词 0.55）；
-    余弦 ≥0.55；综合分 ≥0.72；与向量第二名间隔 ≥0.04。通过返回 (sc, cos, cov, title, margin)。"""
+    余弦 ≥0.55；综合分 ≥0.72（神经向量 0.64）；与向量第二名间隔 ≥0.04（神经向量 0.07，防近邻打平）。
+    通过返回 (sc, cos, cov, title, margin)。neural=True 时阈值按 512 维预训练句向量的分布校准。"""
     if len(toks) < 2 or not cand:
         return None
     sc, cos, cov, title, _lib = cand[0]
@@ -3364,7 +3656,8 @@ def _vec_gate(toks, cand):
     margin = sc - second
     n = len(toks)
     min_cov = 0.85 if n <= 2 else (0.75 if n == 3 else 0.55)
-    if cov < min_cov or cos < 0.55 or sc < 0.72 or margin < 0.04:
+    min_sc, min_margin = (0.64, 0.07) if neural else (0.72, 0.04)
+    if cov < min_cov or cos < 0.55 or sc < min_sc or margin < min_margin:
         return None
     return sc, cos, cov, title, margin
 
@@ -3413,7 +3706,7 @@ def _try_vector(con, q, qn, threshold, t0, vkb):
         return None
     present = vkb.titles_for(con)
     toks, cand = _vec_search(vkb, q, present, topn=3)
-    g = _vec_gate(toks, cand)
+    g = _vec_gate(toks, cand, neural=getattr(vkb, "neural", None) is not None)
     if not g:
         return None
     sc, cos, cov, title, margin = g
@@ -3439,7 +3732,7 @@ def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.1
         return None
     present = vkb.titles_for(con)
     toks, cand = _vec_search(vkb, q, present, topn=6)
-    g = _vec_gate(toks, cand)
+    g = _vec_gate(toks, cand, neural=getattr(vkb, "neural", None) is not None)
     if not g:
         return None
     sc, cos, cov, title, margin = g
@@ -3554,7 +3847,15 @@ class Session:
         intent = str(res.get("intent") or "")
         # 只有单实体词条类答案（释义/事实/普通问答）才更新会话主题；
         # 比较（A vs B）、因果/多跳汇总、计算题这类聚合标题不当作后续「它」的指代对象。
-        if (res.get("ok") and title and intent in ("definition", "fact", "")
+        # 多步问答（plan）则继承最后一步成功的单实体词条作为主题。
+        if intent == "plan":
+            for st in reversed((res.get("plan") or {}).get("steps") or []):
+                st_title = str(st.get("title") or "")
+                if (st.get("ok") and st_title and st.get("intent") in ("definition", "fact", "")
+                        and " vs " not in st_title and "→" not in st_title and "->" not in st_title):
+                    self.topic = st_title
+                    break
+        elif (res.get("ok") and title and intent in ("definition", "fact", "")
                 and " vs " not in title and "→" not in title and "->" not in title):
             self.topic = title
         turn = {
@@ -3751,13 +4052,19 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None):
                 n_terms = con.execute("SELECT count(*) FROM terms").fetchone()[0]
                 n_fb = con.execute("SELECT count(*) FROM feedback").fetchone()[0]
                 b_terms = builtin.execute("SELECT count(*) FROM terms").fetchone()[0] if builtin is not None else 0
+                nk = getattr(vector, "neural", None) if vector is not None else None
                 return self._send(200, {"ok": True, "terms": n_terms, "feedback": n_fb,
                                         "builtin": builtin is not None, "builtin_terms": b_terms,
                                         "semantic": semantic is not None,
                                         "vector": vector is not None,
                                         "vector_model": (vector.model if vector is not None else ""),
+                                        "neural": nk is not None,
+                                        "neural_model": (nk.model if nk is not None else ""),
                                         "sessions": sessions.count(),
                                         "threshold": ACCEPT_SCORE, "bind": "127.0.0.1"})
+            if p == "/api/tool/schema":
+                import llm_bridge
+                return self._send(200, {"ok": True, "tools": [llm_bridge.TOOL_SCHEMA]})
             if p == "/api/session":
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 sid = str((qs.get("session") or [""])[0]).strip()[:64]
@@ -3785,6 +4092,16 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None):
                 if sess is not None:
                     resp["session"] = sid
                 return self._send(200, resp)
+            if p == "/api/ask_llm":
+                import llm_bridge
+                sid = str(body.get("session") or "").strip()[:64]
+                sess = sessions.get(sid) if sid else None
+                qtext = body.get("text", "")
+                r = ask(con, qtext, builtin=builtin, semantic=semantic, vector=vector, session=sess)
+                out = llm_bridge.answer_with_llm(qtext, r)
+                if sid:
+                    out["session"] = sid
+                return self._send(200, out)
             if p == "/api/session/reset":
                 sid = str(body.get("session") or "").strip()[:64]
                 if not sid:
@@ -4038,6 +4355,12 @@ def main():
     ap.add_argument("--vector", type=str, default=None,
                     help="向量语义库路径（默认 data/vector_kb.sqlite3，存在即自动加载）")
     ap.add_argument("--no-vector", action="store_true", help="禁用向量语义层")
+    ap.add_argument("--neural", action="store_true",
+                    help="启用神经向量层（P1：用 data/neural_kb.sqlite3 的预训练句向量替代 PPMI-SVD 打分）")
+    ap.add_argument("--neural-db", type=str, default=None,
+                    help="神经向量库路径（默认 data/neural_kb.sqlite3）")
+    ap.add_argument("--ask-llm", type=str, default=None,
+                    help="P2：带 LLM 生成层问答（配置 MB_LLM_BASE_URL 等环境变量；未配置时抽取式降级）")
     args = ap.parse_args()
     if args.selftest:
         selftest(); return
@@ -4067,9 +4390,9 @@ def main():
             vp = pathlib.Path(args.vector)
             if not vp.exists():
                 raise SystemExit("向量语义库不存在: %s" % vp)
-            vector_kb = open_vector(vp)
+            vector_kb = open_vector(vp, neural=args.neural, neural_path=args.neural_db)
         else:
-            vector_kb = open_vector(VECTOR_PATH)
+            vector_kb = open_vector(VECTOR_PATH, neural=args.neural, neural_path=args.neural_db)
     if builtin_con is not None:
         print("内置知识库已加载: %s（%d 条，只读）" % (
             args.builtin or BUILTIN_PATH, builtin_con.execute("SELECT count(*) FROM terms").fetchone()[0]))
@@ -4077,6 +4400,10 @@ def main():
         print("语义泛化层已加载: %s（只读）" % semantic_kb.path)
     if vector_kb is not None:
         print("向量语义层已加载: %s（只读，%s）" % (vector_kb.path, vector_kb.model))
+        if getattr(vector_kb, "neural", None) is not None:
+            print("神经向量层已启用: %s（只读，%s）" % (vector_kb.neural.path, vector_kb.neural.model))
+        elif args.neural:
+            print("警告: 未找到神经向量库 %s，已回退 PPMI-SVD 向量" % (args.neural_db or NEURAL_PATH))
     if args.clear:
         for tbl in ("terms", "terms_fts", "term_facts", "term_relations", "term_links", "feedback"):
             con.execute("DELETE FROM " + tbl)
@@ -4089,6 +4416,10 @@ def main():
         print(json.dumps(ask(con, args.ask, builtin=builtin_con, semantic=semantic_kb,
                              vector=vector_kb),
                          ensure_ascii=False, indent=1))
+    if args.ask_llm:
+        import llm_bridge
+        r = ask(con, args.ask_llm, builtin=builtin_con, semantic=semantic_kb, vector=vector_kb)
+        print(json.dumps(llm_bridge.answer_with_llm(args.ask_llm, r), ensure_ascii=False, indent=1))
     if args.chat:
         store = SessionStore()
         sess = store.get("cli")
@@ -4129,6 +4460,8 @@ def main():
     if semantic_kb is not None:
         semantic_kb.close()
     if vector_kb is not None:
+        if getattr(vector_kb, "neural", None) is not None:
+            vector_kb.neural.close()
         vector_kb.close()
     if builtin_con is not None:
         builtin_con.close()
