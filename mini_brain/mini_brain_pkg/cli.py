@@ -15,6 +15,7 @@ from .sandbox import open_db_ro, run_sandbox
 from .semantic import open_semantic
 from .server import SELFTEST_CASES, SELFTEST_FEED, load_token, make_handler
 from .session import SessionStore, SqliteSessionStore
+from .model_bridge import get_bridge
 from .vector import _intent_hint, open_vector
 
 
@@ -180,6 +181,12 @@ def main():
                     help="会话持久化库路径（默认 主库同目录/sessions.sqlite3，--serve 时启用）")
     ap.add_argument("--sessions-memory", action="store_true",
                     help="--serve 时改用进程内存会话（重启不保留，旧行为）")
+    ap.add_argument("--model-status", action="store_true",
+                    help="模型桥状态（层 1）：开关/worker/解释器/就绪与故障计数")
+    ap.add_argument("--model-ping", action="store_true",
+                    help="拉起 worker 并做健康检查（需 MB_MODEL_ENABLE=1）")
+    ap.add_argument("--model-encode", type=str, default=None,
+                    help="编码一条文本并输出维度与前 4 维（需 MB_MODEL_ENABLE=1）")
     args = ap.parse_args()
     # --intent-db 透传给 open_vector（原来改 cli 模块全局变量，vector 读的是 config 绑定，静默失效）
     if args.intent_db:
@@ -188,6 +195,21 @@ def main():
             raise SystemExit("意图库不存在: %s" % ipath)
     if args.selftest:
         selftest(); return
+    if args.model_status or args.model_ping or args.model_encode:
+        br = get_bridge()  # 模型桥运维入口（不碰知识库）
+        if args.model_encode:
+            v = br.encode(args.model_encode)
+            if v is None:
+                print("None（不可用：开关未开或 worker 故障，--model-status 查看详情）")
+            else:
+                print("dim=%d head=%s" % (len(v), v[:4]))
+            return
+        if args.model_ping:
+            r = br.ping()
+            print(json.dumps(r, ensure_ascii=False) if r else "None（不可用）")
+            return
+        print(json.dumps(br.status(), ensure_ascii=False, indent=2))
+        return
     db_path = pathlib.Path(args.db) if args.db else DB_PATH
     con = init_db(db_path)
     builtin_con = None

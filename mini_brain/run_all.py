@@ -39,6 +39,7 @@ FULL = CORE + [
     "batch3_verify.py",
     "scan_fix_verify.py",
     "round2_verify.py",
+    "model_worker_verify.py",
 ]
 
 

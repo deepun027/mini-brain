@@ -17,7 +17,8 @@ OUT = pathlib.Path(__file__).resolve().parent / "mini_brain.py"
 
 # 与依赖方向一致的拼接顺序
 ORDER = ["config", "normalize", "guard", "kb", "rank", "qa", "core", "calc",
-         "sandbox", "semantic", "vector", "session", "ask", "server", "cli"]
+         "sandbox", "semantic", "vector", "session", "ask", "server", "model_bridge",
+         "cli"]
 
 HEADER_DOC = '''\
 """MiniBrain: 零第三方依赖的最小可行知识问答原型。
