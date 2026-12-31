@@ -101,6 +101,15 @@ def main():
           subprocess.run([sys.executable, str(BASE / "run_all.py"), "--quick", "--list"],
                          capture_output=True, text=True).stdout.count("\n") == 5)
 
+    # 包模式默认路径必须与单文件一致（BUG 修复回归：曾指向 mini_brain_pkg/data）
+    rpath = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; sys.path.insert(0, '.'); from mini_brain_pkg import config; print(config.BASE)"],
+        capture_output=True, text=True, cwd=str(BASE), timeout=60)
+    check("A-06 包模式 BASE 与单文件一致（指向 mini_brain/ 而非包内）",
+          rpath.returncode == 0 and rpath.stdout.strip().endswith("mini_brain"),
+          rpath.stdout.strip() or rpath.stderr[-120:])
+
     # ---------- 准备临时主库 + 服务 ----------
     tmp = tempfile.mkdtemp(prefix="mb_b3_")
     tmp_db = pathlib.Path(tmp) / "main.sqlite3"
@@ -188,6 +197,15 @@ def main():
         ask_fb = POST("/api/ask", {"text": "第三批测试词甲是什么"})
         check("D-05 批量投喂后词条可答", not ask_fb.get("refused")
               and ask_fb.get("title") == "第三批测试词甲", ask_fb.get("title"))
+        # BUG 修复回归：「仅解析预览」必须不写库
+        n_before = con.execute("SELECT count(*) FROM terms").fetchone()[0]
+        pv = POST("/api/feed_batch", {"text": "预览专用词条丙：只解析不写入的验收词条，特征是含丙。",
+                                      "source": "b3验收", "preview": True})
+        n_after = con.execute("SELECT count(*) FROM terms").fetchone()[0]
+        check("D-06 feed_batch preview 不写库且 status=preview",
+              pv.get("preview") is True and n_after == n_before
+              and all(i["status"] == "preview" for i in pv["items"]),
+              "terms %s→%s" % (n_before, n_after))
 
         # ---------- E. 工作台页面 ----------
         conn.request("GET", "/", headers={"X-Token": token})

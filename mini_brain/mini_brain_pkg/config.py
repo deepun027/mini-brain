@@ -23,7 +23,10 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-BASE = pathlib.Path(__file__).resolve().parent
+# 单文件形态 __file__ = .../mini_brain.py（BASE = mini_brain/）；
+# 模块包形态 __file__ = .../mini_brain_pkg/config.py（须回退到上级目录，保证 data/ 定位一致）
+_HERE = pathlib.Path(__file__).resolve().parent
+BASE = _HERE.parent if _HERE.name == "mini_brain_pkg" else _HERE
 DATA = BASE / "data"
 DB_PATH = DATA / "mini_brain.sqlite3"
 BUILTIN_PATH = DATA / "builtin_kb.sqlite3"

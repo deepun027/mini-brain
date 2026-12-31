@@ -172,18 +172,17 @@ function renderBatch(d, preview){
   el.className = 'out';
   let h = '';
   for(const it of d.items){
+    const stTxt = preview ? '预览' : it.status;
     h += '<div class="feedrow"><span><b>'+it.title+'</b>'+(it.domain?' <span class="tag">'+it.domain+'</span>':'')+
       (it.warnings&&it.warnings.length?' <span class="err">'+it.warnings[0]+'</span>':'')+'</span>'+
-      '<span class="st-'+it.status+'">'+(preview?'预览':'')+it.status+'</span></div>';
+      '<span class="st-'+it.status+'">'+stTxt+'</span></div>';
   }
   if(d.skipped_lines && d.skipped_lines.length) h += '<div class="err" style="margin-top:8px">跳过行：'+d.skipped_lines.join('；')+'</div>';
   if(d.summary) h += '<div class="muted" style="margin-top:8px">合计：新增 '+d.summary.added+' · 更新 '+d.summary.updated+' · 跳过 '+d.summary.skipped+'</div>';
   el.innerHTML = h;
 }
 document.getElementById('bfChk').onclick = async () => {
-  const text = document.getElementById('bftext').value;
-  const warns = [];
-  const r = await api('/api/feed_batch', {text: text, source: document.getElementById('bfsrc').value});
+  const r = await api('/api/feed_batch', {text: document.getElementById('bftext').value, source: document.getElementById('bfsrc').value, preview: true});
   renderBatch(r, true);
   document.getElementById('bfstat').textContent = '预览 '+r.items.length+' 条（未写入）';
 };
@@ -202,7 +201,8 @@ document.getElementById('fbBtn').onclick = async () => {
   show(document.getElementById('fbout'), d, d.ok?'ok':'err');
 };
 // —— 知识图谱 ——
-const GS = 680, GH = 460, CX = GS/2, CY = GH/2, R1 = 130, R2 = 200;
+const GS = 680, GH = 480, CX = GS/2, CY = GH/2;
+const RADII = {1: 108, 2: 172, 3: 228};   // 各层半径（深度 3 时收窄防出界）
 function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
 function renderGraph(d){
   const wrap = document.getElementById('gsWrap');
@@ -212,19 +212,21 @@ function renderGraph(d){
   const ring = {0:[],1:[],2:[],3:[]};
   for(const n of d.nodes) ring[n.depth].push(n);
   const root = ring[0][0]; pos[root.id] = [CX, CY];
-  const arc = (idx, cnt, base) => base ? base + (idx - (cnt-1)/2) * 0.9 : idx * 2*Math.PI/Math.max(cnt,1);
-  ring[1].forEach((n, i) => {
-    const a = arc(i, ring[1].length, 0);
-    pos[n.id] = [CX + R1*Math.cos(a), CY + R1*Math.sin(a)];
-    n._a = a;
-  });
-  ring[2].forEach((n, i) => {
-    // 找父节点角度，围绕父角展开
-    const e = d.edges.find(x => x.dst===n.id && pos[x.src] && d.nodes.find(nn=>nn.id===x.src && nn.depth===1));
-    const parent = e ? pos[e.src] : null; const pa = e ? d.nodes.find(nn=>nn.id===e.src)._a : null;
-    const a = arc(i, Math.max(ring[2].length,1), pa!==null&&pa!==undefined ? pa : 0);
-    pos[n.id] = [CX + R2*Math.cos(a), CY + R2*Math.sin(a)];
-  });
+  // base 用 undefined 表示「均匀环」；具体角度（含 0）一律围绕父角展开
+  const arc = (idx, cnt, base) => (base === undefined)
+    ? idx * 2*Math.PI/Math.max(cnt,1)
+    : base + (idx - (cnt-1)/2) * 0.9;
+  const depthOf = id => { const n = d.nodes.find(nn=>nn.id===id); return n ? n.depth : -1; };
+  for(const dep of [1,2,3]){
+    ring[dep].forEach((n, i) => {
+      // 找父节点（指向本节点、且父在上一层的边）的角度，围绕父角展开；找不到则整环均匀分布
+      const e = d.edges.find(x => x.dst===n.id && depthOf(x.src)===dep-1 && pos[x.src]);
+      const pa = e ? d.nodes.find(nn=>nn.id===e.src)._a : undefined;
+      const a = arc(i, Math.max(ring[dep].length,1), pa);
+      pos[n.id] = [CX + RADII[dep]*Math.cos(a), CY + RADII[dep]*Math.sin(a)];
+      n._a = a;
+    });
+  }
   let svg = '<svg width="'+GS+'" height="'+GH+'" viewBox="0 0 '+GS+' '+GH+'">';
   for(const e of d.edges){
     const a = pos[e.src], b = pos[e.dst]; if(!a||!b) continue;
@@ -234,7 +236,7 @@ function renderGraph(d){
   }
   for(const n of d.nodes){
     const p = pos[n.id]; if(!p) continue;
-    const r = n.depth===0 ? 16 : (n.depth===1 ? 11 : 8);
+    const r = n.depth===0 ? 16 : Math.max(7, 11-n.depth);
     const col = n.depth===0 ? '#2563eb' : (n.depth===1 ? '#0e7490' : '#334056');
     svg += '<g class="gnode" data-title="'+esc(n.title)+'" transform="translate('+p[0]+','+p[1]+')">';
     svg += '<title>'+esc(n.title+' · '+n.domain)+'</title>';
@@ -542,15 +544,23 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
                 stats["feeds"] += 1
                 return self._send(200, feed(con, body.get("text", "")))
             if p == "/api/feed_batch":
-                # 批量投喂：逐条解析、逐条写入，回显 per-item 状态供管理页展示
+                # 批量投喂：逐条解析、逐条写入，回显 per-item 状态供管理页展示；
+                # preview=true 时仅解析回显（status=preview），不写库、不计投喂统计
                 text = str(body.get("text", ""))
                 source = str(body.get("source") or "批量导入")[:40]
+                preview = bool(body.get("preview"))
                 warns = []
                 items = parse_feed(text, warns)
                 if not items:
-                    return self._send(200, {"ok": True, "items": [],
+                    return self._send(200, {"ok": True, "items": [], "preview": preview,
                                             "skipped_lines": warns[:10],
                                             "summary": {"added": 0, "updated": 0, "skipped": 0}})
+                if preview:
+                    return self._send(200, {"ok": True, "preview": True, "items": [
+                        {"title": it["title"], "domain": it.get("domain") or "",
+                         "status": "preview", "warnings": []} for it in items],
+                        "skipped_lines": warns[:10],
+                        "summary": {"added": 0, "updated": 0, "skipped": len(warns)}})
                 out, n_added, n_updated = [], 0, 0
                 for it in items:
                     single = json.dumps([it], ensure_ascii=False)
