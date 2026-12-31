@@ -21,7 +21,7 @@ import time
 import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from .config import ATOMIC_SUFFIX, NUMERIC_RE, _CJK_RE, _SINGLE_STOP
+from .config import ATOMIC_SUFFIX, NUMERIC_RE, _CJK_RE, _SINGLE_STOP, YEAR_RE
 from .guard import _core_mismatch, _field, _kw_match, _numeric_conflict, _ordinal_conflict, _ordinal_suffix_conflict, _residue_conflict, _source_bonus, _suffix_number_conflict, _version_conflict
 from .kb import _text_bigrams, bigrams, ngram_tokens
 from .normalize import _parse_valid_date, normalize, plain_norm
@@ -120,6 +120,13 @@ def score_term(q, row, bm25_bonus=0.0):
     if ver_conflict:
         s -= 0.15
         reasons.append("版本年份冲突")
+    else:
+        # 问句明确带年份且与词条 version 一致 → 轻微正向加分（冲突扣 0.15，一致不应无信号）
+        ver_txt = str(_field(row, "version") or "")
+        q_years = set(YEAR_RE.findall(qn))
+        if q_years and ver_txt and q_years & set(YEAR_RE.findall(ver_txt)):
+            s += 0.05
+            reasons.append("版本年份一致")
     if ATOMIC_SUFFIX in row["title"]:
         s -= 0.08  # 原子事实条目不抢占定义型主概念
     s += _source_bonus(row) + bm25_bonus

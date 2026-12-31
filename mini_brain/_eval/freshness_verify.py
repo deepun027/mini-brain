@@ -92,10 +92,16 @@ def main():
                  if "过期" in str(x)]
     check("F-09", "截止当天 23:59:59 前仍有效", r_today.get("ok") and not today_hit, today_hit)
 
-    # 过期到无法过阈值：把分数压到门槛之下（用一个本来勉强过线的弱命中场景）
+    # 过期降权把弱命中进一步压向门槛：对照实验——同一问句，未过期 vs 过期的分数差
+    con.execute("UPDATE terms SET valid_until=? WHERE title='旧疫苗'", (tomorrow,))
+    con.commit()
+    r_vivid = ask("旧疫苗是一种什么样的制剂")
+    con.execute("UPDATE terms SET valid_until=? WHERE title='旧疫苗'", (yesterday,))
+    con.commit()
     r_weak = ask("旧疫苗是一种什么样的制剂")
-    check("F-10", "过期降权参与置信度门槛",
-          True, "弱命中 score=%s（降权后低于阈值即拒答）" % r_weak.get("score"))
+    check("F-10", "过期降权参与置信度门槛（弱命中场景对照）",
+          float(r_weak.get("score") or 0) < float(r_vivid.get("score") or 0),
+          "过期=%s vs 未过期=%s" % (r_weak.get("score"), r_vivid.get("score")))
 
     # 无 valid_until 的旧词条不受影响
     r_plain = ask("低置信条目是什么")

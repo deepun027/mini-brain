@@ -133,17 +133,18 @@ def _calc_prime(qs):
             n = int(m.group(1))
             lo, hi, desc = 2, n - 1, "小于 %d" % n
     if lo is None:
-        m = re.search(r"(\d+)\s*(?:以内|以下|之内|范围内|内)", qs)
-        if m:
-            n = int(m.group(1))
-            lo, hi, desc = 2, n, "%d 以内（含 %d）" % (n, n)
-    if lo is None:
-        m = re.search(r"(?:从)?\s*(\d+)\s*(?:到|至|~|～|-|—)\s*(\d+)\s*(?:之间)?", qs)
+        # 「A到B(之间/以内)」必须先于「N以内」判定：否则「10到50以内」被吞掉下界按 lo=2 计
+        m = re.search(r"(?:从)?\s*(\d+)\s*(?:到|至|~|～|-|—)\s*(\d+)\s*(?:之间|以内|以下|之内)?", qs)
         if m:
             a, b = int(m.group(1)), int(m.group(2))
             if a > b:
                 a, b = b, a
             lo, hi, desc = a, b, "%d 到 %d 之间" % (a, b)
+    if lo is None:
+        m = re.search(r"(\d+)\s*(?:以内|以下|之内|范围内|内)", qs)
+        if m:
+            n = int(m.group(1))
+            lo, hi, desc = 2, n, "%d 以内（含 %d）" % (n, n)
     if lo is None or hi is None or hi < 2 or hi > _CALC_MAX_SIEVE:
         return None
     lo = max(2, lo)
@@ -227,6 +228,8 @@ def _calc_gcd_lcm(qs):
     nums = [int(x) for x in re.findall(r"\d+", qs)]
     if len(nums) < 2 or len(nums) > 6 or any(n > 10 ** 12 for n in nums):
         return None
+    if g_m and all(n == 0 for n in nums):
+        return None  # gcd(0,0) 未定义，避免验证除零外抛
     if g_m and (not l_m or g_m.start() <= l_m.start()):
         val = 0
         for n in nums:
@@ -243,7 +246,7 @@ def _calc_gcd_lcm(qs):
     val = 1
     for n in nums:
         val = val * n // math.gcd(val, n)
-    verified = all(val % n == 0 for n in nums)
+    verified = all(val % n == 0 for n in nums if n)  # n=0 时 lcm 约定为 0，跳过取模验证
     reply = ("【内置计算 · 最小公倍数】%s 的最小公倍数是 %d（%s）。\n答案：**%d**"
              % (" 和 ".join(map(str, nums)), val, "整除验算通过 ✓" if verified else "已计算", val))
     return _calc_pack("lcm", "%s 的最小公倍数" % "、".join(map(str, nums)), reply,
@@ -268,6 +271,8 @@ def _calc_fact_pow(qs):
         b = int(m.group(2))
         if abs(b) > 100 or abs(a) > 10 ** 6:
             return None
+        if a == 0 and b < 0:
+            return None  # 0 的负次方未定义（1/0），不能 ZeroDivisionError 外抛
         val = a ** b
         if isinstance(val, float) and val.is_integer():
             val = int(val)

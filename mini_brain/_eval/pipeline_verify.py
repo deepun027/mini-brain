@@ -170,8 +170,8 @@ def main():
     check("P-34", "刷新步骤含 semantic/vector/neural/intent",
           set(obj2.get("steps") or []) >= {"semantic", "vector", "neural", "intent"},
           obj2.get("steps"))
-    check("P-35", "刷新后 neural 增量 inc_new=0（无新投喂）",
-          obj2.get("dbs", {}).get("neural", {}).get("mb", 0) > 50)
+    check("P-35", "刷新后 neural 增量重编码 0（无新投喂）",
+          "重编码 0 " in out, [l for l in out.splitlines() if "增量：" in l][:2])
 
     # ---------- P-5 /api/status stale 语义 ----------
     con = mb.init_db(mb.DB_PATH)

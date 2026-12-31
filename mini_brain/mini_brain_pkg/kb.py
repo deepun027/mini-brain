@@ -66,6 +66,8 @@ def init_db(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(path), check_same_thread=False)
     con.row_factory = sqlite3.Row
+    # 双实例并发（另一实例持写锁时）给足等待窗口，避免立即 OperationalError: database is locked
+    con.execute("PRAGMA busy_timeout=5000")
     con.executescript("""
         CREATE TABLE IF NOT EXISTS terms(
             id INTEGER PRIMARY KEY AUTOINCREMENT,

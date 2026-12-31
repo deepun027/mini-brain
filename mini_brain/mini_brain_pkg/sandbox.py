@@ -87,6 +87,11 @@ def run_sandbox(code, call_expr=""):
             steps[0] += 1
             if steps[0] > MAX_STEPS:
                 raise RuntimeError("STEP_LIMIT")
+            # 数据规模熔断：步数上限挡不住 s = s + s 这类每步翻倍的字符串指数增长
+            if steps[0] % 8 == 0:
+                for v in frame.f_locals.values():
+                    if isinstance(v, (str, bytes)) and len(v) > 1_000_000:
+                        raise MemoryError("DATA_LIMIT: 单个字符串/字节串超过 1MB")
         return guard
 
     try:

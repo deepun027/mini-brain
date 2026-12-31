@@ -103,8 +103,10 @@ ORD_SUFFIX_RE = re.compile(r"[一二三四五六七八九十零两]号$")
 RESIDUE_RE = re.compile(r"^(?:\d+|[一二三四五六七八九十零两]+)(?:号|年|版|代|型)?$")
 # 「标题+年份」后允许的实质问法（如 甲城2024年人口多少 / 甲城2024年的数据）
 _YEAR_FOLLOW_RE = re.compile(
-    r"^(?:的?(?:人口|数据|信息|情况|资料|数量|数值|规模|产量|销量|价格|结果|进展|研究进展|变化|现状)"
-    r"|(?:人口|数据|信息|情况|资料|数量|数值|规模|产量|销量|价格)|有?(?:多少|几|多大|多高))")
+    r"^(?:的?(?:人口|数据|信息|情况|资料|数量|数值|规模|产量|销量|价格|结果|进展|研究进展|变化|现状"
+    r"|性能|功能|发布|配置|参数|评价|口碑|历史|事件|新闻|消息|状态|表现|体验|特性|特征|版本|售价|规格"
+    r"|(?:人口|数据|信息|情况|资料|数量|数值|规模|产量|销量|价格|性能|功能|发布|配置|参数|销量))"
+    r"|有?(?:多少|几|多大|多高|多长|多重|多快))")
 FACT_CUE = re.compile(
     r"(多少|几|什么材料|什么合金|什么型号|分子式|化学式|什么时候|哪一年|哪天|采用什么"
     r"|用的是什么|深度|高度|速度|精度|航程|重量|功率|寿命|为什么|如何|怎么"
@@ -338,6 +340,8 @@ def init_db(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(path), check_same_thread=False)
     con.row_factory = sqlite3.Row
+    # 双实例并发（另一实例持写锁时）给足等待窗口，避免立即 OperationalError: database is locked
+    con.execute("PRAGMA busy_timeout=5000")
     con.executescript("""
         CREATE TABLE IF NOT EXISTS terms(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1362,6 +1366,13 @@ def score_term(q, row, bm25_bonus=0.0):
     if ver_conflict:
         s -= 0.15
         reasons.append("版本年份冲突")
+    else:
+        # 问句明确带年份且与词条 version 一致 → 轻微正向加分（冲突扣 0.15，一致不应无信号）
+        ver_txt = str(_field(row, "version") or "")
+        q_years = set(YEAR_RE.findall(qn))
+        if q_years and ver_txt and q_years & set(YEAR_RE.findall(ver_txt)):
+            s += 0.05
+            reasons.append("版本年份一致")
     if ATOMIC_SUFFIX in row["title"]:
         s -= 0.08  # 原子事实条目不抢占定义型主概念
     s += _source_bonus(row) + bm25_bonus
@@ -1428,7 +1439,7 @@ def _rank_facts(q, row):
 # ---------------- P0 多对象数值比较 ----------------
 COMPARE_TRIGGER = re.compile(
     r"比|谁|哪个|哪一个|哪座|哪条|哪张|更[大小高深长重快远多低短轻慢近少早晚]?|区别|差异|不同|相比|对比|还是")
-COMPARE_MIN_DIR = re.compile(r"(?:更|较|最|谁|哪个|哪一个)(?:小|短|轻|少|低|慢|近|浅|早)")
+COMPARE_MIN_DIR = re.compile(r"(?:更|较|最|谁|哪个|哪一个)(?:小|短|轻|少|低|慢|近|浅|早|冷)")
 
 
 def _find_entity_span(qn, name):
@@ -2436,17 +2447,18 @@ def _calc_prime(qs):
             n = int(m.group(1))
             lo, hi, desc = 2, n - 1, "小于 %d" % n
     if lo is None:
-        m = re.search(r"(\d+)\s*(?:以内|以下|之内|范围内|内)", qs)
-        if m:
-            n = int(m.group(1))
-            lo, hi, desc = 2, n, "%d 以内（含 %d）" % (n, n)
-    if lo is None:
-        m = re.search(r"(?:从)?\s*(\d+)\s*(?:到|至|~|～|-|—)\s*(\d+)\s*(?:之间)?", qs)
+        # 「A到B(之间/以内)」必须先于「N以内」判定：否则「10到50以内」被吞掉下界按 lo=2 计
+        m = re.search(r"(?:从)?\s*(\d+)\s*(?:到|至|~|～|-|—)\s*(\d+)\s*(?:之间|以内|以下|之内)?", qs)
         if m:
             a, b = int(m.group(1)), int(m.group(2))
             if a > b:
                 a, b = b, a
             lo, hi, desc = a, b, "%d 到 %d 之间" % (a, b)
+    if lo is None:
+        m = re.search(r"(\d+)\s*(?:以内|以下|之内|范围内|内)", qs)
+        if m:
+            n = int(m.group(1))
+            lo, hi, desc = 2, n, "%d 以内（含 %d）" % (n, n)
     if lo is None or hi is None or hi < 2 or hi > _CALC_MAX_SIEVE:
         return None
     lo = max(2, lo)
@@ -2530,6 +2542,8 @@ def _calc_gcd_lcm(qs):
     nums = [int(x) for x in re.findall(r"\d+", qs)]
     if len(nums) < 2 or len(nums) > 6 or any(n > 10 ** 12 for n in nums):
         return None
+    if g_m and all(n == 0 for n in nums):
+        return None  # gcd(0,0) 未定义，避免验证除零外抛
     if g_m and (not l_m or g_m.start() <= l_m.start()):
         val = 0
         for n in nums:
@@ -2546,7 +2560,7 @@ def _calc_gcd_lcm(qs):
     val = 1
     for n in nums:
         val = val * n // math.gcd(val, n)
-    verified = all(val % n == 0 for n in nums)
+    verified = all(val % n == 0 for n in nums if n)  # n=0 时 lcm 约定为 0，跳过取模验证
     reply = ("【内置计算 · 最小公倍数】%s 的最小公倍数是 %d（%s）。\n答案：**%d**"
              % (" 和 ".join(map(str, nums)), val, "整除验算通过 ✓" if verified else "已计算", val))
     return _calc_pack("lcm", "%s 的最小公倍数" % "、".join(map(str, nums)), reply,
@@ -2571,6 +2585,8 @@ def _calc_fact_pow(qs):
         b = int(m.group(2))
         if abs(b) > 100 or abs(a) > 10 ** 6:
             return None
+        if a == 0 and b < 0:
+            return None  # 0 的负次方未定义（1/0），不能 ZeroDivisionError 外抛
         val = a ** b
         if isinstance(val, float) and val.is_integer():
             val = int(val)
@@ -2767,6 +2783,11 @@ def run_sandbox(code, call_expr=""):
             steps[0] += 1
             if steps[0] > MAX_STEPS:
                 raise RuntimeError("STEP_LIMIT")
+            # 数据规模熔断：步数上限挡不住 s = s + s 这类每步翻倍的字符串指数增长
+            if steps[0] % 8 == 0:
+                for v in frame.f_locals.values():
+                    if isinstance(v, (str, bytes)) and len(v) > 1_000_000:
+                        raise MemoryError("DATA_LIMIT: 单个字符串/字节串超过 1MB")
         return guard
 
     try:
@@ -3907,6 +3928,8 @@ _CTX_FUNC_RE = re.compile(
     r"它们|它|这个|那个|这种|这类|这些|那些|也|都|就|还|又|再"
 )
 
+_CTX_PSEUDO_WORDS = ("其它", "其余")  # 含指代字但不是指代词的复合词（「其它行星」的「它」不能替换）
+
 def _ctx_is_bare_followup(qn):
     """问句（归一化后）是否只由追问功能词组成（如「为什么」「有什么特征」「是什么意思」）。"""
     if not qn or len(qn) > 12:
@@ -3923,7 +3946,8 @@ def _ctx_clean(s):
 
 _CTX_CMP_ELLIPSIS_RE = re.compile(
     r"^(?:和|与|跟|比)(?P<other>[^和与跟比]{1,12}?)(?:相比|比起来|比|相比起来)?"
-    r"(?:哪个|哪一个|谁)?(?:更|较)?(?P<dim>大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强)"
+    r"(?:哪个|哪一个|谁)?(?:更|较)?"
+    r"(?P<dim>(?:人口|面积|长度|高度|重量|海拔|价格|年份|年龄)?(?:大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强))"
 )
 
 def _ctx_resolve(q, topic):
@@ -3941,10 +3965,20 @@ def _ctx_resolve(q, topic):
         return None
     # 1) 指代：它 / 这个 / 该概念 …（在轻量清洗后的原句上替换，保留疑问词）
     for p in sorted(_CTX_PRONOUNS, key=len, reverse=True):
-        if p in plain:
-            new = plain.replace(p, topic, 1)
+        start = 0
+        while True:
+            i = plain.find(p, start)
+            if i < 0:
+                break
+            # 伪指代守卫：该出现位置若嵌在「其它/其余」等复合词内，跳过此处尝试下一处
+            if any(0 <= i - j and plain[i - j:i - j + len(w)] == w
+                   for w in _CTX_PSEUDO_WORDS for j in range(len(w) - len(p) + 1)):
+                start = i + len(p)
+                continue
+            new = plain[:i] + topic + plain[i + len(p):]
             if new and new != plain:
                 return new, "pronoun"
+            break
     # 2) 纯省略式追问（为什么 / 有什么特征 / 是什么意思…）
     if _ctx_is_bare_followup(plain) or _ctx_is_bare_followup(normalize(q)):
         return topic + plain, "ellipsis"
@@ -4315,10 +4349,11 @@ def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, 
 # ---------------- P0 多步问答规划（复合问句拆成子问句序列 → 逐步求解 → 汇总） ----------------
 _PLAN_MAX_STEPS = 4
 _PLAN_Q_RE = re.compile(
-    r"是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么|怎样|如何|哪些|哪个|哪一个|哪种|多少|什么|谁|吗")
+    r"是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么|怎样|如何|哪些|哪个|哪一个|哪种|"
+    r"多少|多大|多高|多长|多重|多远|多久|什么|谁|吗|呢")
 _PLAN_Q_END_RE = re.compile(
     r"(?:是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么样|怎么|怎样|如何|哪些|哪个|哪一个|哪种|"
-    r"多少|谁|吗|呢|是不是|有什么|有哪些|有啥)[?？\s]*$")
+    r"多少|多大|多高|多长|多重|多远|多久|谁|吗|呢|是不是|有什么|有哪些|有啥)[?？\s]*$")
 _PLAN_TAIL_FOLLOW_RE = re.compile(
     r"^(?:那|那么|还有|另外|以及)?(?:它|它们|这个|那个|这种|这类|该|此)?"
     r"(?:有什么|有哪些|有啥|为什么|为啥|怎么|怎样|如何|是什么|是啥|什么意思|啥意思|能不能|可不可以|是否)")
@@ -4356,7 +4391,9 @@ def _plan_parts(raw):
     # 逗号后接省略追问：首段必须以疑问词收尾，后续段以省略/追问句式开头
     ps = [c.strip() for c in re.split(r"[，,]", s) if c.strip()]
     if 2 <= len(ps) <= _PLAN_MAX_STEPS and all(len(c) >= 2 for c in ps):
+        # 尾段允许：省略/追问句式，或本身就是完整问句（「长江是什么，黄河是什么」）
         tail_ok = all(_PLAN_TAIL_FOLLOW_RE.search(ps[i]) or _ctx_is_bare_followup(ps[i])
+                      or _PLAN_Q_END_RE.search(ps[i])
                       for i in range(1, len(ps)))
         if tail_ok and _PLAN_Q_END_RE.search(ps[0]):
             return [(c, "followup") for c in ps]

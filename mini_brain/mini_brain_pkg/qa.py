@@ -47,7 +47,7 @@ def _rank_facts(q, row):
 # ---------------- P0 多对象数值比较 ----------------
 COMPARE_TRIGGER = re.compile(
     r"比|谁|哪个|哪一个|哪座|哪条|哪张|更[大小高深长重快远多低短轻慢近少早晚]?|区别|差异|不同|相比|对比|还是")
-COMPARE_MIN_DIR = re.compile(r"(?:更|较|最|谁|哪个|哪一个)(?:小|短|轻|少|低|慢|近|浅|早)")
+COMPARE_MIN_DIR = re.compile(r"(?:更|较|最|谁|哪个|哪一个)(?:小|短|轻|少|低|慢|近|浅|早|冷)")
 
 
 def _find_entity_span(qn, name):

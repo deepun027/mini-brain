@@ -144,8 +144,11 @@ def main():
     print(out)
     if args.out:
         p = pathlib.Path(args.out)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(out, encoding="utf-8")
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(out, encoding="utf-8")
+        except OSError as e:
+            raise SystemExit("报告写入失败 %s：%s" % (p, e))
         print("报告已写入 %s" % p, file=sys.stderr)
 
 

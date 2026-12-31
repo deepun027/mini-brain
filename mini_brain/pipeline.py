@@ -92,7 +92,8 @@ def main():
             if c["expired"]:
                 print("[revalidate] 过期词条示例：%s（运行 revalidate.py --report 查看全量）"
                       % "、".join(x["title"] for x in rep["expired"][:5]), flush=True)
-        except Exception as e:
+        except (Exception, SystemExit) as e:
+            # revalidate.scan 对缺列/不存在库抛 SystemExit（BaseException），首次建库主路径不能因此中断
             summary["revalidate"] = {"error": str(e)[:160]}
 
     # 1) 投喂（可选）

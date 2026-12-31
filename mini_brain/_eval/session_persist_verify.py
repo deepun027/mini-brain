@@ -185,8 +185,10 @@ def main():
     # ---------- G 无会话旧行为不变 ----------
     r = mb.ask(con, "青霉素是什么")
     check("S-21", "session=None 单轮不变", r.get("ok") and "turn" not in r)
-    check("S-22", "内存后端默认 --serve 可选",
-          True, "--sessions-memory 回退旧行为（S-18 已证默认持久化）")
+    cli_src = (BASE / "mini_brain_pkg" / "cli.py").read_text(encoding="utf-8")
+    check("S-22", "内存后端默认 --serve 可选（--sessions-memory 存在且接 SessionStore）",
+          "--sessions-memory" in cli_src and "SessionStore()" in cli_src,
+          "cli.py 缺 --sessions-memory 参数或内存后端构造")
 
     con.close()
     shutil.rmtree(tmp, ignore_errors=True)

@@ -62,6 +62,8 @@ def _ensure_numpy():
     if os.environ.get("MB_VEC_REEXEC") == "1":
         raise SystemExit("构建向量库需要 numpy/scipy：请用装有 numpy+scipy 的 Python 运行"
                          "（或设置环境变量 MB_VEC_PY 指向该解释器）。运行期不需要它们。")
+    if os.environ.get("MB_VEC_PY") and not any(pathlib.Path(c).exists() for c in RUNTIME_CANDIDATES if c):
+        print("[警告] MB_VEC_PY 指向的解释器不存在，已回退候选列表（请确认路径）", flush=True)
     for cand in RUNTIME_CANDIDATES:
         if cand and pathlib.Path(cand).exists():
             os.environ["MB_VEC_REEXEC"] = "1"

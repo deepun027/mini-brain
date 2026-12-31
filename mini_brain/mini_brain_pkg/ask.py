@@ -163,10 +163,11 @@ def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, 
 # ---------------- P0 多步问答规划（复合问句拆成子问句序列 → 逐步求解 → 汇总） ----------------
 _PLAN_MAX_STEPS = 4
 _PLAN_Q_RE = re.compile(
-    r"是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么|怎样|如何|哪些|哪个|哪一个|哪种|多少|什么|谁|吗")
+    r"是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么|怎样|如何|哪些|哪个|哪一个|哪种|"
+    r"多少|多大|多高|多长|多重|多远|多久|什么|谁|吗|呢")
 _PLAN_Q_END_RE = re.compile(
     r"(?:是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么样|怎么|怎样|如何|哪些|哪个|哪一个|哪种|"
-    r"多少|谁|吗|呢|是不是|有什么|有哪些|有啥)[?？\s]*$")
+    r"多少|多大|多高|多长|多重|多远|多久|谁|吗|呢|是不是|有什么|有哪些|有啥)[?？\s]*$")
 _PLAN_TAIL_FOLLOW_RE = re.compile(
     r"^(?:那|那么|还有|另外|以及)?(?:它|它们|这个|那个|这种|这类|该|此)?"
     r"(?:有什么|有哪些|有啥|为什么|为啥|怎么|怎样|如何|是什么|是啥|什么意思|啥意思|能不能|可不可以|是否)")
@@ -204,7 +205,9 @@ def _plan_parts(raw):
     # 逗号后接省略追问：首段必须以疑问词收尾，后续段以省略/追问句式开头
     ps = [c.strip() for c in re.split(r"[，,]", s) if c.strip()]
     if 2 <= len(ps) <= _PLAN_MAX_STEPS and all(len(c) >= 2 for c in ps):
+        # 尾段允许：省略/追问句式，或本身就是完整问句（「长江是什么，黄河是什么」）
         tail_ok = all(_PLAN_TAIL_FOLLOW_RE.search(ps[i]) or _ctx_is_bare_followup(ps[i])
+                      or _PLAN_Q_END_RE.search(ps[i])
                       for i in range(1, len(ps)))
         if tail_ok and _PLAN_Q_END_RE.search(ps[0]):
             return [(c, "followup") for c in ps]

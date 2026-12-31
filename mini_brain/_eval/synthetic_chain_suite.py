@@ -144,10 +144,12 @@ def main():
         res["pass"], res["total"], res["causal_links"], res["terms"]))
     for x in res["fail"]:
         print("  [CHAIN FAIL] %-36s %s" % (x["q"], "; ".join(x["errors"])))
+    print("SUMMARY: PASS=%d FAIL=%d" % (res["pass"], res["total"] - res["pass"]))
     if args.json:
         pathlib.Path(args.json).write_text(json.dumps(res, ensure_ascii=False, indent=1),
                                            encoding="utf-8")
+    return 0 if res["pass"] == res["total"] else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

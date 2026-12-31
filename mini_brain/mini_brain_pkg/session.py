@@ -41,6 +41,8 @@ _CTX_FUNC_RE = re.compile(
     r"它们|它|这个|那个|这种|这类|这些|那些|也|都|就|还|又|再"
 )
 
+_CTX_PSEUDO_WORDS = ("其它", "其余")  # 含指代字但不是指代词的复合词（「其它行星」的「它」不能替换）
+
 def _ctx_is_bare_followup(qn):
     """问句（归一化后）是否只由追问功能词组成（如「为什么」「有什么特征」「是什么意思」）。"""
     if not qn or len(qn) > 12:
@@ -57,7 +59,8 @@ def _ctx_clean(s):
 
 _CTX_CMP_ELLIPSIS_RE = re.compile(
     r"^(?:和|与|跟|比)(?P<other>[^和与跟比]{1,12}?)(?:相比|比起来|比|相比起来)?"
-    r"(?:哪个|哪一个|谁)?(?:更|较)?(?P<dim>大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强)"
+    r"(?:哪个|哪一个|谁)?(?:更|较)?"
+    r"(?P<dim>(?:人口|面积|长度|高度|重量|海拔|价格|年份|年龄)?(?:大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强))"
 )
 
 def _ctx_resolve(q, topic):
@@ -75,10 +78,20 @@ def _ctx_resolve(q, topic):
         return None
     # 1) 指代：它 / 这个 / 该概念 …（在轻量清洗后的原句上替换，保留疑问词）
     for p in sorted(_CTX_PRONOUNS, key=len, reverse=True):
-        if p in plain:
-            new = plain.replace(p, topic, 1)
+        start = 0
+        while True:
+            i = plain.find(p, start)
+            if i < 0:
+                break
+            # 伪指代守卫：该出现位置若嵌在「其它/其余」等复合词内，跳过此处尝试下一处
+            if any(0 <= i - j and plain[i - j:i - j + len(w)] == w
+                   for w in _CTX_PSEUDO_WORDS for j in range(len(w) - len(p) + 1)):
+                start = i + len(p)
+                continue
+            new = plain[:i] + topic + plain[i + len(p):]
             if new and new != plain:
                 return new, "pronoun"
+            break
     # 2) 纯省略式追问（为什么 / 有什么特征 / 是什么意思…）
     if _ctx_is_bare_followup(plain) or _ctx_is_bare_followup(normalize(q)):
         return topic + plain, "ellipsis"

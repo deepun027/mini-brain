@@ -38,6 +38,7 @@ FULL = CORE + [
     "synthetic_chain_suite.py",
     "batch3_verify.py",
     "scan_fix_verify.py",
+    "round2_verify.py",
 ]
 
 
@@ -85,7 +86,8 @@ def main():
         out = (r.stdout or "") + (r.stderr or "")
         passed, failed = parse_result(out)
         guard_fail = out.count("GUARD FAIL")
-        ok = r.returncode == 0 and (failed in (0, None)) and "Traceback" not in out
+        # 提取不到 SUMMARY 计数一律判 FAIL：无 SUMMARY 行的失败（如崩溃/断言失效）曾被静默放过
+        ok = r.returncode == 0 and failed == 0 and "Traceback" not in out
         rows.append((name, "PASS" if ok else "FAIL", passed or 0, failed or 0, dt))
         if ok and passed:
             total_pass += passed

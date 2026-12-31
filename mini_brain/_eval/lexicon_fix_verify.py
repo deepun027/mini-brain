@@ -169,6 +169,7 @@ def main():
     http_checks()
     failed = [r for r in results if not r[1]]
     print("\n%d/%d PASS" % (len(results) - len(failed), len(results)))
+    print("SUMMARY: PASS=%d FAIL=%d" % (len(results) - len(failed), len(failed)))
     if failed:
         for n, _, d in failed:
             print("  FAIL", n, d)

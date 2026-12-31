@@ -54,6 +54,15 @@ _QUOTE_RE = re.compile(r"「([^」]{1,40})」|“([^”]{1,40})”|\"([^\"]{1,40
 _REFUSAL_HINTS = ("未收录", "无法回答", "不知道", "没有相关", "未找到")
 
 
+def _canon_units(text):
+    """把常见等价单位统一写法（公里→千米、公斤→千克、℃→摄氏度…），供 grounding 比对。
+    LLM 把证据里的「6300公里」说成「6300千米」是忠实表达，不应判为幻觉。"""
+    t = str(text)
+    return (t.replace("℃", "摄氏度").replace("°C", "摄氏度").replace("°c", "摄氏度")
+             .replace("公里", "千米").replace("千米", "千米")
+             .replace("公斤", "千克"))
+
+
 def config():
     """读取 LLM 配置（每次调用现读环境变量，便于运行中切换/测试）。"""
     try:
@@ -70,7 +79,8 @@ def config():
 
 def _num_in_evidence(num, evidence):
     digits = num.rstrip("%")
-    return re.search(r"(?<!\d)" + re.escape(digits) + r"(?!\d)", evidence) is not None
+    ev = _canon_units(evidence)
+    return re.search(r"(?<!\d)" + re.escape(digits) + r"(?!\d)", ev) is not None
 
 
 def grounding_check(answer, evidence_text):

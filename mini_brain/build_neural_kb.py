@@ -43,6 +43,8 @@ def _ensure_runtime():
     if os.environ.get("MB_NEURAL_REEXEC") == "1":
         raise SystemExit("构建神经向量库需要 numpy/torch/transformers：请用装好这些的 Python 运行"
                          "（或设置环境变量 MB_NEURAL_PY 指向该解释器）。运行期不需要它们。")
+    if os.environ.get("MB_NEURAL_PY") and not any(pathlib.Path(c).exists() for c in RUNTIME_CANDIDATES if c):
+        print("[警告] MB_NEURAL_PY 指向的解释器不存在，已回退候选列表（请确认路径）", flush=True)
     for cand in RUNTIME_CANDIDATES:
         if cand and pathlib.Path(cand).exists():
             os.environ["MB_NEURAL_REEXEC"] = "1"
@@ -116,9 +118,9 @@ def build(out_path=DEFAULT_OUT, model_name=DEFAULT_MODEL, limit=0, force=False, 
         raise SystemExit("没有可用语料（三个知识库都不存在或为空）")
     if limit and limit < len(docs):
         docs = docs[:limit]
-    con_v = sqlite3.connect("file:" + VECTOR_DB.as_posix() + "?mode=ro", uri=True)
     if not pathlib.Path(VECTOR_DB).exists():
         raise SystemExit("缺少 %s，请先运行 build_vector_kb.py（词表与 idf 从向量库读取）" % VECTOR_DB)
+    con_v = sqlite3.connect("file:" + VECTOR_DB.as_posix() + "?mode=ro", uri=True)
     vocab = con_v.execute("SELECT id, term, df, idf FROM vocab ORDER BY id").fetchall()
     con_v.close()
     if not vocab:
@@ -131,7 +133,9 @@ def build(out_path=DEFAULT_OUT, model_name=DEFAULT_MODEL, limit=0, force=False, 
     if incremental and out_path.exists():
         con_old = sqlite3.connect("file:" + out_path.as_posix() + "?mode=ro", uri=True)
         cols = [r[1] for r in con_old.execute("PRAGMA table_info(docs)")]
-        if "thash" in cols:
+        old_meta = dict(con_old.execute("SELECT k, v FROM meta").fetchall()) if cols else {}
+        if "thash" in cols and old_meta.get("model", "") in ("", model_name):
+            # 仅当旧库与本次同模型（或旧库无 model 记录）才允许沿用：换模型必须全量，否则异模型向量混插
             inc = True
             for lib, title, vec, scale, th in con_old.execute(
                     "SELECT lib, title, vec, scale, thash FROM docs"):
@@ -140,7 +144,7 @@ def build(out_path=DEFAULT_OUT, model_name=DEFAULT_MODEL, limit=0, force=False, 
                 old_vocab[term] = (vec, scale)
         con_old.close()
         if not inc:
-            print("旧库缺 thash 列，本次执行全量重建（此后可 --incremental）", flush=True)
+            print("旧库缺 thash 列或 model 已变更，本次执行全量重建（此后可 --incremental）", flush=True)
     inc_kept = inc_new = inc_dropped = inc_new_terms = 0
 
     print("语料 %d 篇 / 词条 %d / 模型 %s，加载模型…" % (len(docs), len(vocab), model_name), flush=True)
