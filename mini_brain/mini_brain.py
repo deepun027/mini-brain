@@ -1090,10 +1090,16 @@ def parse_feed(text, warnings=None):
         if am:
             aliases = am.group(1).strip().replace("、", ",")
         features = definition if FEATURE_HINT.search(definition) else ""
+        # 行内保鲜字段：有效至:2027-12-31 / 置信:0.8（与 JSON 投喂字段对齐）
+        vm = re.search(r"(?:有效至|有效期至|有效期)\s*[:：]\s*(\d{4}-\d{2}-\d{2})", definition)
+        valid_until = vm.group(1) if vm else ""
+        cm = re.search(r"(?:置信|置信度|可信度)\s*[:：]\s*(0?\.\d+|[01](?:\.0+)?)\b", definition)
+        confidence = float(cm.group(1)) if cm else 1.0
         out.append({"title": title, "domain": "自定义资料", "keywords": keywords,
                     "aliases": aliases, "definition": definition,
                     "features": features, "source": "用户导入",
-                    "version": "", "valid_from": "", "confidence": 1.0})
+                    "version": "", "valid_from": "", "valid_until": valid_until,
+                    "confidence": confidence})
     return out
 
 
@@ -1117,6 +1123,7 @@ def _atomic_entries(item):
             "source": "",
             "version": str(item.get("version") or ""),
             "valid_from": str(item.get("valid_from") or ""),
+            "valid_until": str(item.get("valid_until") or ""),
             "confidence": float(item.get("confidence") or 1.0),
         })
     return out

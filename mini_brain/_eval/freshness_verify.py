@@ -212,6 +212,33 @@ def main():
     check("F-25", "feed 幂等不受新字段影响", r2.get("added") == 0 and r2.get("updated") == 0, r2)
     con2.close()
 
+    # ---------- F-6 文本行保鲜字段（行内 有效至/置信） ----------
+    r3 = mb.feed(con, "保鲜词条庚：文本行保鲜字段验证词条，特征是含庚。有效至:2027-06-30 置信:0.8")
+    vu3 = con.execute("SELECT valid_until, confidence FROM terms WHERE title='保鲜词条庚'").fetchone()
+    check("F-26", "文本行 有效至/置信 解析入库",
+          r3.get("added") == 1 and vu3 and vu3[0].startswith("2027-06-30")
+          and abs(vu3[1] - 0.8) < 1e-9, str(tuple(vu3) if vu3 else None))
+    r4 = mb.feed(con, "保鲜词条庚：文本行保鲜字段验证词条，特征是含庚。有效至:2027-12-31 置信:0.8")
+    vu4 = con.execute("SELECT valid_until FROM terms WHERE title='保鲜词条庚'").fetchone()[0]
+    check("F-27", "文本行续期（同内容新有效至 → updated）",
+          r4.get("updated") == 1 and vu4.startswith("2027-12-31"), "%s %s" % (r4.get("updated"), vu4))
+    # atomic 开启时原子子条目继承主条目有效期
+    r5 = mb.feed(con, "保鲜词条辛：原子继承验证词条，特征是含辛。有效至:2027-06-30", atomic=True)
+    at = con.execute("SELECT valid_until FROM terms WHERE title LIKE '保鲜词条辛·事实%' LIMIT 1").fetchone()
+    check("F-28", "原子子条目继承主条目 valid_until", r5.get("added") >= 2 and at is not None
+          and at[0].startswith("2027-06-30"), str(at))
+    # ---------- F-6b revalidate 对不存在/缺列库的友好报错 ----------
+    try:
+        revalidate.scan(pathlib.Path(tmp) / "nope.sqlite3")
+        check("F-29", "scan 不存在库 → 友好报错", False, "未报错")
+    except SystemExit as e:
+        check("F-29", "scan 不存在库 → 友好报错", "主库不存在" in str(e), str(e)[:60])
+    try:
+        revalidate.refresh(pathlib.Path(tmp) / "nope.sqlite3")
+        check("F-30", "refresh 不存在库 → 友好报错", False, "未报错")
+    except SystemExit as e:
+        check("F-30", "refresh 不存在库 → 友好报错", "主库不存在" in str(e), str(e)[:60])
+
     con.close()
     shutil.rmtree(tmp, ignore_errors=True)
     print("SUMMARY: PASS=%d FAIL=%d" % (_PASS[0], _FAIL[0]))

@@ -35,7 +35,10 @@ _URL_RE = re.compile(r"^https?://\S+$")
 
 def scan(db_path=DEFAULT_DB):
     """扫描主库：返回 {expired: [...], low_conf: [...], counts, refreshable}。"""
-    con = sqlite3.connect("file:%s?mode=ro" % pathlib.Path(db_path).as_posix(), uri=True)
+    p = pathlib.Path(db_path)
+    if not p.exists():
+        raise SystemExit("主库不存在：%s（先投喂或用 --db 指定正确路径）" % db_path)
+    con = sqlite3.connect("file:%s?mode=ro" % p.as_posix(), uri=True)
     con.row_factory = sqlite3.Row
     now = time.time()
     expired, low_conf, refreshable = [], [], []
@@ -45,6 +48,8 @@ def scan(db_path=DEFAULT_DB):
         ).fetchall()
     except sqlite3.Error as e:
         con.close()
+        if "no such column" in str(e):
+            raise SystemExit("读取 %s 失败：%s\n（词条库缺 valid_until 列，请先投喂一次触发自动迁移）" % (db_path, e))
         raise SystemExit("读取 %s 失败：%s" % (db_path, e))
     for r in rows:
         item = {"title": r["title"], "source": r["source"] or "",

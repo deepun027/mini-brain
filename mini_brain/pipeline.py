@@ -97,7 +97,18 @@ def main():
 
     # 1) 投喂（可选）
     if args.feed or args.feed_file:
-        txt = args.feed or pathlib.Path(args.feed_file).read_text(encoding="utf-8")
+        if args.feed:
+            txt = args.feed
+        else:
+            # Windows 记事本默认 GBK/ANSI 编码：utf-8 失败时回退 gb18030，避免直接崩溃
+            try:
+                txt = pathlib.Path(args.feed_file).read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                try:
+                    txt = pathlib.Path(args.feed_file).read_text(encoding="gb18030")
+                    print("[feed] %s 非 UTF-8，已按 GBK 解码" % args.feed_file, flush=True)
+                except UnicodeDecodeError as e:
+                    raise SystemExit("[feed] 无法解码 %s（utf-8/gb18030 均失败）：%s" % (args.feed_file, e))
         t0 = time.perf_counter()
         import mini_brain as mb
         db_path = pathlib.Path(args.db)
@@ -149,11 +160,30 @@ def main():
         if info:
             summary["dbs"][key] = info
     main_mt = summary["dbs"].get("main", {}).get("mtime", 0)
+    # stale 判定与 /api/status 同口径：主库最新词条时间 vs 参考库 built_at。
+    # 不能用文件 mtime——服务运行期间的任何写入（feedback 等）都会 touch 主库文件造成误报。
+    def _ref_built(path):
+        try:
+            import sqlite3
+            c2 = sqlite3.connect("file:" + pathlib.Path(path).as_posix() + "?mode=ro", uri=True)
+            b = dict(c2.execute("SELECT k, v FROM meta").fetchall()).get("built_at") or ""
+            c2.close()
+            return time.mktime(time.strptime(b, "%Y-%m-%d %H:%M:%S"))
+        except Exception:
+            return 0.0
+    main_created = 0.0
+    try:
+        import sqlite3
+        c2 = sqlite3.connect("file:" + pathlib.Path(args.db).as_posix() + "?mode=ro", uri=True)
+        main_created = float(c2.execute("SELECT COALESCE(max(created_at), 0) FROM terms").fetchone()[0] or 0)
+        c2.close()
+    except Exception:
+        pass
     stale = {}
     for key in ("vector", "neural"):
-        mt = summary["dbs"].get(key, {}).get("mtime", 0)
-        if main_mt and mt:
-            stale[key] = mt < main_mt
+        built = _ref_built(summary["dbs"].get(key, {}).get("path", ""))
+        if main_created > 0 and built > 0:
+            stale[key] = main_created > built
     summary["stale"] = stale
 
     print("\n===== 流水线汇总（%.1fs） =====" % (time.perf_counter() - t_all), flush=True)
