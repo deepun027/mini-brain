@@ -7,6 +7,8 @@
   4. AST 白名单 Python 沙盒（禁用 Import/Attribute/While/递归，步数上限）
   5. 本地随机 token 鉴权 + 127.0.0.1 绑定 + 拒答反馈写入闭环
 
+本文件为 build_singlefile.py 的聚合分发产物；模块化源码见 mini_brain_pkg/（两者等价）。
+
 运行：
   python mini_brain.py --selftest
   python mini_brain.py --serve --port 5392
@@ -15,9 +17,9 @@
 """
 
 import argparse
+import array
 import ast
 import builtins
-import array
 import difflib
 import hmac
 import html as html_lib
@@ -35,6 +37,10 @@ import time
 import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+
+
 
 BASE = pathlib.Path(__file__).resolve().parent
 DATA = BASE / "data"
@@ -108,6 +114,9 @@ _SINGLE_STOP = set("的了是在有和与就不也都而及或很把被让给对
 _CJK_RE = re.compile(r"^[\u4e00-\u9fff]$")
 
 
+
+
+
 def _canonical(s):
     """同义/俗称归一（长词优先），例如 西红柿/圣女果 -> 番茄。"""
     for w in sorted(ALIAS_MAP, key=len, reverse=True):
@@ -131,6 +140,9 @@ def normalize(text):
 
 def plain_norm(text):
     return _canonical("".join(HOMO_MAP.get(ch, ch) for ch in _base_norm(text)))
+
+
+
 
 
 def _field(row, key):
@@ -243,6 +255,26 @@ def _ordinal_conflict(qn, row):
     """中文序号不同（「嫦娥一号」vs「嫦娥五号」）：同名不同代，判为冲突。"""
     qo, to = set(ORD_RE.findall(qn)), set(ORD_RE.findall(plain_norm(row["title"])))
     return bool(qo and to and not (qo & to))
+
+
+
+
+_SEM_DIRECT_REASONS = ("标题精确匹配", "标题包含", "别名精确匹配", "关键词/别名命中", "单字命中")
+
+
+def _is_direct_hit(res):
+    """命中理由里是否含标题/关键词/别名的直接证据（区别于仅靠正文 bigram 的间接命中）。"""
+    reasons = (res.get("evidence") or {}).get("matched_by") or []
+    return any(str(r).startswith(_SEM_DIRECT_REASONS) for r in reasons)
+
+
+def _is_exact_hit(res):
+    """问句与词条标题（或别名）完全一致：可信到不需要再做语义纠错。"""
+    reasons = (res.get("evidence") or {}).get("matched_by") or []
+    return any(str(r).startswith(("标题精确匹配", "别名精确匹配")) for r in reasons)
+
+
+
 
 
 def bigrams(s):
@@ -1188,6 +1220,9 @@ def feed(con, text, source="用户导入", atomic=False):
     return res
 
 
+
+
+
 def score_term(q, row, bm25_bonus=0.0):
     qn = normalize(q)
     if len(qn) == 1 and (qn in _SINGLE_STOP or not _CJK_RE.match(qn)):
@@ -1338,6 +1373,9 @@ def fts_candidates(con, qn, limit=200):
     except sqlite3.OperationalError:
         pass
     return out
+
+
+
 
 
 def _split_sentences(text):
@@ -2143,6 +2181,9 @@ def try_multihop(con, q):
     }
 
 
+
+
+
 def _ask_kb(con, q, qn, threshold, t0, allow_ops=True, full_scan=True, preset_row=None):
     """在单个知识库内检索作答；内置只读库调用时 allow_ops=False（不做 compare/因果/多跳），
     full_scan=False（FTS 无候选时不再全表精排，避免 2 万条内置语料拒答路径变慢）。
@@ -2251,6 +2292,10 @@ def _ask_kb(con, q, qn, threshold, t0, allow_ops=True, full_scan=True, preset_ro
         "alternatives": alts,
         "elapsed_ms": elapsed,
     }
+
+
+
+
 
 # ---------------- 内置精确计算（不依赖权重/语料，确定性求解并验算） ----------------
 _CALC_MAX_SIEVE = 200000
@@ -2619,288 +2664,6 @@ def try_calc(query):
     return None
 
 
-def _builtin_residue_conflict(qn, bres):
-    """内置参考语料标题短（百科/成语/诗词）：问句把短标题嵌进更长的未知专名
-    （「量子石榴石谐振腔」含「量子」）时判冲突，避免用短词条硬答伪造概念。"""
-    if not _BUILTIN_CORPUS_RE.search(str(bres.get("domain") or "")):
-        return False
-    reasons = bres.get("evidence", {}).get("matched_by", [])
-    if not any(r.startswith("标题") for r in reasons):
-        return False
-    t = plain_norm(bres.get("title") or "")
-    if t and t != qn and t in qn:
-        rest = qn.replace(t, "", 1)
-        if len(rest) >= 2 and not _SAFE_RESIDUE_RE.match(rest):
-            return True
-    return False
-
-
-def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None):
-    """单轮问答内核：内置精确计算 → 用户库（检索/比较/因果/多跳）→ 语义泛化（同义/拼音/共现）
-    → 向量全量重排/纠错 → 内置只读知识库回退。对外入口为 ask(..., session=...)。"""
-    t0 = time.perf_counter()
-    q = str(query or "").strip()
-    # 意图近邻提示（可选层，正则优先）：仅在意图库挂载且启用神经向量时非 None
-    hint = _intent_hint(q, vector)
-    calc = try_calc(q)
-    if calc is not None:
-        calc["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
-        return calc
-    qn = normalize(q)
-    if (not qn or re.fullmatch(r"[\d\s,.\-+%]+", qn)
-            or (len(qn) == 1 and (qn in _SINGLE_STOP or not _CJK_RE.match(qn)))):
-        return {"ok": False, "refused": True, "score": 0.0,
-                "reason": "问句缺少可检索的概念词（纯数字/单字虚词/符号不构成概念查询），不编造定义",
-                "suggest": "请给出完整概念名或换一种问法",
-                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
-    # 语义前置：问句不是当前库标题、但能精确对上语料同义/拼音纠错时，直接给纠正结果，
-    # 避免先做全表精排（4 万条词典库的 OOV 查询会因此快很多），也避免被偶然的子串标题抢答。
-    pre = _try_semantic(con, q, qn, threshold, t0, semantic, allow_ops=False, full_scan=False,
-                        allow_related=False, intent_hint=hint)
-    if pre is not None:
-        return pre
-    res = _ask_kb(con, q, qn, threshold, t0, allow_ops=True, full_scan=True)
-    if res.get("ok") and _is_exact_hit(res):
-        return res
-    # 主库只靠标题包含/正文间接命中时：共现近邻仅在主库无答案时兜底（同义/拼音前置已试过）
-    sres = _try_semantic(con, q, qn, threshold, t0, semantic, allow_ops=True, full_scan=True,
-                         allow_grounded=False, allow_related=not res.get("ok"), intent_hint=hint)
-    if sres is not None:
-        return sres
-    # 向量全量重排/纠错：词法已给出候选（含标题包含式弱命中/描述句内标题误命中）时，
-    # 用向量候选统一复核并纠错；词法未命中或无直接证据时等价于原向量回退。
-    vres = _vec_rerank(con, q, qn, threshold, t0, vector, res if res.get("ok") else None)
-    if vres is not None:
-        return vres
-    if builtin is None:
-        return res
-
-    def _refuse_out():
-        # 用户库为空（或未命中）但内置库也没命中/被门控：统一按「未收录」拒答，
-        # 避免空用户库时提示误导为「知识库为空」
-        if str(res.get("reason") or "").startswith("知识库为空"):
-            return {"ok": False, "refused": True, "score": 0.0,
-                    "reason": "未收录该概念，不编造定义，也不输出无关联想",
-                    "suggest": "告诉我准确意思，我马上记住（点下方「补充这条知识」）",
-                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
-        return res
-
-    def _builtin_pass(r):
-        if not r.get("ok"):
-            return False
-        bdom = str(r.get("domain") or "")
-        matched = " ".join(r.get("evidence", {}).get("matched_by", []))
-        if _builtin_residue_conflict(qn, r):
-            # 意图放行补位：高置信释义/用途问法且残余只含问式词时，视为「实体 + 问式」安全问句。
-            # 残余判定用 plain_norm（不做同音折叠，避免 工作→工做 之类的改写干扰切词）
-            if not (_hint_allows_desc(hint)
-                    and _hint_residue_safe(plain_norm(q), str(r.get("title") or ""), vector)):
-                return False
-            r.setdefault("evidence", {}).setdefault("matched_by", []).append(
-                _hint_label(hint) + ": 残余安全放行内置语料")
-        # 内置百科/成语/诗词/典籍/教程只用于释义类问法：事实追问（谁发明/哪一年/为什么…）
-        # 未明确问定义时不拿百科定义硬答；向量语义结果即使带着 preset 的「标题精确匹配」理由，
-        # 也不得绕过该门控（它不是用户问句直接点名的标题）
-        is_vector = (r.get("semantic") or {}).get("type") == "vector"
-        if (_BUILTIN_CORPUS_RE.search(bdom) and _FACT_ASK_RE.search(q)
-                and not _DEF_ASK_RE.search(q)
-                and (is_vector or "标题精确匹配" not in matched)):
-            # 意图近邻补位：正则把口语化释义/用途问法误判为事实追问时，按高置信近邻放行
-            if not _hint_allows_desc(hint) or float(hint.get("margin") or 0.0) < 0.12:
-                return False
-            r.setdefault("evidence", {}).setdefault("matched_by", []).append(
-                _hint_label(hint) + ": 释义/用途问法放行内置语料")
-        return True
-
-    def _as_builtin(r):
-        r.setdefault("evidence", {})["layer"] = "builtin"
-        r["evidence"]["main_refused_score"] = res.get("score", 0.0)
-        return r
-
-    bres = _ask_kb(builtin, q, qn, threshold, t0, allow_ops=False, full_scan=False)
-    b_ok = _builtin_pass(bres)
-    # 内置库的语义泛化：精确同义/拼音纠错可优先于非精确的内置词法结果；共现近邻仅在内置库无可用答案时兜底
-    bsem = _try_semantic(builtin, q, qn, threshold, t0, semantic, allow_ops=False, full_scan=False,
-                         allow_related=not b_ok, intent_hint=hint)
-    if bsem is not None:
-        bsem_type = (bsem.get("semantic") or {}).get("type", "")
-        exact_builtin = b_ok and "标题精确匹配" in " ".join(
-            bres.get("evidence", {}).get("matched_by", []))
-        if bsem_type == "related":
-            if not b_ok:
-                return _as_builtin(bsem)
-        elif not exact_builtin:
-            return _as_builtin(bsem)
-    # 内置库的向量全量重排/纠错（与主库同一套护栏；主库直接命中时仍优先主库）
-    bvec = _vec_rerank(builtin, q, qn, threshold, t0, vector, bres if b_ok else None,
-                       min_conf_delta=0.08)
-    if bvec is not None and _builtin_pass(bvec):
-        if not (res.get("ok") and _is_direct_hit(res)):
-            return _as_builtin(bvec)
-    if b_ok:
-        if res.get("ok"):
-            # 主库只靠正文间接命中：若内置库有直接标题命中且置信度明显更高，改用内置库
-            if _is_direct_hit(bres) and float(bres.get("score", 0.0)) >= float(res.get("score", 0.0)) + 0.10:
-                return _as_builtin(bres)
-            return res
-        return _as_builtin(bres)
-    return _refuse_out()
-
-
-# ---------------- P0 多步问答规划（复合问句拆成子问句序列 → 逐步求解 → 汇总） ----------------
-_PLAN_MAX_STEPS = 4
-_PLAN_Q_RE = re.compile(
-    r"是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么|怎样|如何|哪些|哪个|哪一个|哪种|多少|什么|谁|吗")
-_PLAN_Q_END_RE = re.compile(
-    r"(?:是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么样|怎么|怎样|如何|哪些|哪个|哪一个|哪种|"
-    r"多少|谁|吗|呢|是不是|有什么|有哪些|有啥)[?？\s]*$")
-_PLAN_TAIL_FOLLOW_RE = re.compile(
-    r"^(?:那|那么|还有|另外|以及)?(?:它|它们|这个|那个|这种|这类|该|此)?"
-    r"(?:有什么|有哪些|有啥|为什么|为啥|怎么|怎样|如何|是什么|是啥|什么意思|啥意思|能不能|可不可以|是否)")
-
-
-def _plan_parts(raw):
-    """把复合问句拆成 [(子问句, 关系)]；单问句或不确定时不拆，返回 []。
-    只做保守触发：①「…分别是什么」并列列举；② 多句标点（？。；！换行）切分；
-    ③ 逗号后接省略/追问句（「X 是什么，有什么用途」）。"""
-    s = str(raw or "").strip()
-    if not s or len(s) > 120:
-        return []
-    m = re.match(r"^(.{2,30}?)的([^，。？?的和与及]{1,10})和([^，。？?的和与及]{1,10})"
-                 r"分别(?:是什么|是啥|指什么|指啥|有哪些)[?？]?$", s)
-    if m:
-        ent, a1, a2 = m.group(1).strip(), m.group(2).strip(), m.group(3).strip()
-        if ent and a1 and a2 and a1 != a2:
-            return [("%s的%s是什么" % (ent, a1), "分别"), ("%s的%s是什么" % (ent, a2), "分别")]
-    m = re.match(r"^(.{2,30}?)和(.{2,30}?)分别(?:是什么|是啥|有什么|指什么|有哪些)[?？]?$", s)
-    if m:
-        e1, e2 = m.group(1).strip(), m.group(2).strip()
-        if e1 and e2 and normalize(e1) != normalize(e2):
-            return [("%s是什么" % e1, "分别"), ("%s是什么" % e2, "分别")]
-    # 多句切分：先按 ？/！/换行（强问句信号）；再按 。/；（要求每段都以疑问词收尾，
-    # 避免把定义正文里的分号/句号误当成新问句，如「A；B是什么」的完形问法）
-    for pat, strict in ((r"[?？！!\n]+", False), (r"[。；;]+", True)):
-        clauses = [c.strip(" \t\r\n，,、") for c in re.split(pat, s)]
-        clauses = [c for c in clauses if c]
-        if 2 <= len(clauses) <= _PLAN_MAX_STEPS and all(len(c) >= 2 for c in clauses):
-            if strict:
-                if all(_PLAN_Q_END_RE.search(c) for c in clauses):
-                    return [(c, "sentence") for c in clauses]
-            elif all(_PLAN_Q_RE.search(c) for c in clauses):
-                return [(c, "sentence") for c in clauses]
-    # 逗号后接省略追问：首段必须以疑问词收尾，后续段以省略/追问句式开头
-    ps = [c.strip() for c in re.split(r"[，,]", s) if c.strip()]
-    if 2 <= len(ps) <= _PLAN_MAX_STEPS and all(len(c) >= 2 for c in ps):
-        tail_ok = all(_PLAN_TAIL_FOLLOW_RE.search(ps[i]) or _ctx_is_bare_followup(ps[i])
-                      for i in range(1, len(ps)))
-        if tail_ok and _PLAN_Q_END_RE.search(ps[0]):
-            return [(c, "followup") for c in ps]
-    return []
-
-
-def _ask_plan(con, raw, parts, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None,
-              topic=None):
-    """多步求解：逐个执行子问句（维护局部主题用于解析「它/为什么/有什么特征」式省略），
-    汇总成分步答案；任一步命中即 ok，未命中的步骤显式标注「不编造」。"""
-    t0 = time.perf_counter()
-    steps, answers = [], []
-    local_topic = topic or None
-    layers = set()
-    n_ok = 0
-    for i, (part, rel) in enumerate(parts, 1):
-        subq = part
-        resolved_from = None
-        if local_topic:
-            hit = _ctx_resolve(part, local_topic)
-            if hit:
-                nq, kind = hit
-                if nq and nq.strip() != part:
-                    subq = nq
-                    resolved_from = {"kind": kind, "from": part, "resolved": nq, "topic": local_topic}
-        r = _ask_inner(con, subq, threshold, builtin=builtin, semantic=semantic, vector=vector)
-        ok = bool(r.get("ok"))
-        n_ok += int(ok)
-        title = str(r.get("title") or "")
-        intent = str(r.get("intent") or "")
-        if ok and title and intent in ("definition", "fact", "") and " vs " not in title \
-                and "→" not in title and "->" not in title:
-            local_topic = title
-        layer = (r.get("evidence") or {}).get("layer") or ""
-        if layer:
-            layers.add(layer)
-        st = {"n": i, "query": part, "resolved": subq if subq != part else "", "relation": rel,
-              "ok": ok, "title": title, "score": round(float(r.get("score", 0.0) or 0.0), 3),
-              "intent": intent, "semantic": (r.get("semantic") or {}).get("type", ""),
-              "refused": bool(r.get("refused"))}
-        if resolved_from:
-            st["context"] = resolved_from
-        steps.append(st)
-        answers.append((st, r))
-    ok_answers = [r for st, r in answers if st["ok"]]
-    basis = "多步分解: %s → %s" % (raw, " | ".join(p for p, _ in parts))
-    if ok_answers:
-        lines = ["【多步问答 · %d 步】" % len(steps)]
-        for st, r in answers:
-            head = "①②③④"[st["n"] - 1] if st["n"] <= 4 else "%d." % st["n"]
-            if st["ok"]:
-                note = ("（按上文解析为「%s」）" % st["resolved"]) if st["resolved"] else ""
-                lines.append("%s %s%s" % (head, st["query"], note))
-                lines.append(str(r.get("reply") or "").strip())
-            else:
-                lines.append("%s %s → 未收录/未命中（不编造）" % (head, st["query"]))
-        res = {"ok": True, "title": "多步问答(%d步)" % len(steps), "intent": "plan",
-               "domain": "多步推理", "reply": "\n".join(lines),
-               "score": round(max(float(r.get("score", 0.0) or 0.0) for r in ok_answers), 3),
-               "evidence": {"matched_by": [basis], "layer": "+".join(sorted(layers)) or "plan",
-                            "plan": steps},
-               "plan": {"n": len(steps), "n_ok": n_ok, "steps": steps}}
-    else:
-        res = {"ok": False, "refused": True, "score": 0.0, "intent": "plan",
-               "reason": "复合问句的各子问题均未命中，不编造答案",
-               "suggest": "试着把其中一个子问题单独提问，或补充相关词条",
-               "evidence": {"matched_by": [basis], "layer": "+".join(sorted(layers)) or "plan",
-                            "plan": steps},
-               "plan": {"n": len(steps), "n_ok": 0, "steps": steps}}
-    res["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
-    return res
-
-
-def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None, session=None):
-    """对外问答入口。session=None 为单轮问答（旧行为完全不变）；传入 Session 时启用多轮会话上下文：
-    记录每轮问答主题，并在后续「它/为什么/有什么特征/和X比哪个大」等指代或省略追问时，
-    按最近一次成功命中的主题改写问句，再把上下文解析信息（context/turn/evidence）附在结果上。"""
-    raw = str(query or "").strip()
-    q = raw
-    ctx = None
-    if session is not None:
-        topic = session.last_topic()
-        if topic:
-            hit = _ctx_resolve(raw, topic)
-            if hit:
-                nq, kind = hit
-                if nq and nq.strip() != raw:
-                    q = nq
-                    ctx = {"kind": kind, "from": raw, "resolved": nq, "topic": topic}
-    parts = _plan_parts(q)
-    if len(parts) > 1:
-        res = _ask_plan(con, q, parts, threshold, builtin=builtin, semantic=semantic,
-                        vector=vector, topic=(session.last_topic() if session is not None else None))
-    else:
-        res = _ask_inner(con, q, threshold, builtin=builtin, semantic=semantic, vector=vector)
-    if session is not None:
-        res["session"] = session.sid
-        res["turn"] = session.add(raw, res, resolved_query=(q if ctx else None), ctx=ctx)
-        if ctx is not None:
-            res["context"] = dict(ctx, turn=res["turn"])
-            if res.get("ok"):
-                ev = res.setdefault("evidence", {})
-                ev["matched_by"] = ["会话上下文(%s): %s → %s" % (ctx["kind"], ctx["from"], ctx["resolved"])] \
-                    + list(ev.get("matched_by", []))
-                if isinstance(res.get("reply"), str) and res["reply"]:
-                    res["reply"] = "（多轮上下文：按上文「%s」把「%s」解析为「%s」）\n%s" % (
-                        ctx["topic"], ctx["from"], ctx["resolved"], res["reply"])
-    return res
-
 
 ALLOWED_CALLS = {"print", "range", "len", "sum", "min", "max", "abs",
                  "int", "float", "str", "round", "sorted", "list", "dict", "tuple", "set", "bool"}
@@ -2997,6 +2760,9 @@ def open_db_ro(path):
     return con
 
 
+
+
+
 # ---------------- 语义泛化层（拼音容错 / 语料同义 / 共现近邻，只读参考库） ----------------
 class SemanticKB:
     """data/semantic_kb.sqlite3 的只读封装：汉字拼音表、标题拼音键、语料同义别名、共现近邻。"""
@@ -3031,21 +2797,10 @@ def open_semantic(path=None):
     return SemanticKB(p)
 
 
-_SEM_DIRECT_REASONS = ("标题精确匹配", "标题包含", "别名精确匹配", "关键词/别名命中", "单字命中")
 _SEM_NEAR_MIN_SYL = 3
 _SEM_NEAR_MAX_SYL = 8
 
 
-def _is_direct_hit(res):
-    """命中理由里是否含标题/关键词/别名的直接证据（区别于仅靠正文 bigram 的间接命中）。"""
-    reasons = (res.get("evidence") or {}).get("matched_by") or []
-    return any(str(r).startswith(_SEM_DIRECT_REASONS) for r in reasons)
-
-
-def _is_exact_hit(res):
-    """问句与词条标题（或别名）完全一致：可信到不需要再做语义纠错。"""
-    reasons = (res.get("evidence") or {}).get("matched_by") or []
-    return any(str(r).startswith(("标题精确匹配", "别名精确匹配")) for r in reasons)
 
 
 def _sem_py_syllables(sem, text):
@@ -3302,6 +3057,9 @@ def _try_semantic(con, q, qn, threshold, t0, sem, allow_ops=True, full_scan=True
 
 
 
+
+
+
 # ---------------- 向量语义层（离线 PPMI-SVD 词向量 + 标题/定义句向量，只读参考库） ----------------
 # 运行期零第三方依赖：只从 data/vector_kb.sqlite3 查词表/句向量（int8）并做纯 Python 点积。
 # 切词规则必须与 build_vector_kb.py 完全一致（_VEC_STOP / _VEC_STOP_CHARS / _vec_tokenize）。
@@ -3321,8 +3079,6 @@ _VEC_STOP_CHARS = set("的了是在有和与及或而就也都把被让使对从
                       "上中下里内外前后时能可要给用来去做到进成如不行呈现")
 _VEC_WHY_RE = re.compile(r"为什么|为何|为啥|原因|原理|怎么(?:形成|产生|来的|回事)|如何(?:形成|产生)")
 _VEC_CMP_RE = re.compile(r"区别|差异|不同点|相比|比较|哪个更|哪一个更|还是|和.{1,8}有什么")
-
-
 def _vec_build_trie(words):
     trie = {}
     for w in words:
@@ -4090,6 +3846,17 @@ def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.1
 
 
 # ---------------- 多轮会话上下文（主题跟踪 + 指代/省略追问解析） ----------------
+_CTX_CMP_ELLIPSIS_RE = re.compile(
+    r"^(?:和|与|跟|比)(?P<other>[^和与跟比]{1,12}?)(?:相比|比起来|比|相比起来)?"
+    r"(?:哪个|哪一个|谁)?(?:更|较)?(?P<dim>大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强)"
+)
+
+
+
+
+
+
+
 _MB_SESSION_MAX_TURNS = 12
 _MB_SESSION_MAX = 256
 
@@ -4103,11 +3870,6 @@ _CTX_FUNC_RE = re.compile(
     r"和|与|跟|比|更|最|大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强|"
     r"它们|它|这个|那个|这种|这类|这些|那些|也|都|就|还|又|再"
 )
-_CTX_CMP_ELLIPSIS_RE = re.compile(
-    r"^(?:和|与|跟|比)(?P<other>[^和与跟比]{1,12}?)(?:相比|比起来|比|相比起来)?"
-    r"(?:哪个|哪一个|谁)?(?:更|较)?(?P<dim>大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强)"
-)
-
 
 def _ctx_is_bare_followup(qn):
     """问句（归一化后）是否只由追问功能词组成（如「为什么」「有什么特征」「是什么意思」）。"""
@@ -4378,6 +4140,295 @@ class SqliteSessionStore:
             pass
 
 
+
+
+
+def _builtin_residue_conflict(qn, bres):
+    """内置参考语料标题短（百科/成语/诗词）：问句把短标题嵌进更长的未知专名
+    （「量子石榴石谐振腔」含「量子」）时判冲突，避免用短词条硬答伪造概念。"""
+    if not _BUILTIN_CORPUS_RE.search(str(bres.get("domain") or "")):
+        return False
+    reasons = bres.get("evidence", {}).get("matched_by", [])
+    if not any(r.startswith("标题") for r in reasons):
+        return False
+    t = plain_norm(bres.get("title") or "")
+    if t and t != qn and t in qn:
+        rest = qn.replace(t, "", 1)
+        if len(rest) >= 2 and not _SAFE_RESIDUE_RE.match(rest):
+            return True
+    return False
+
+
+def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None):
+    """单轮问答内核：内置精确计算 → 用户库（检索/比较/因果/多跳）→ 语义泛化（同义/拼音/共现）
+    → 向量全量重排/纠错 → 内置只读知识库回退。对外入口为 ask(..., session=...)。"""
+    t0 = time.perf_counter()
+    q = str(query or "").strip()
+    # 意图近邻提示（可选层，正则优先）：仅在意图库挂载且启用神经向量时非 None
+    hint = _intent_hint(q, vector)
+    calc = try_calc(q)
+    if calc is not None:
+        calc["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        return calc
+    qn = normalize(q)
+    if (not qn or re.fullmatch(r"[\d\s,.\-+%]+", qn)
+            or (len(qn) == 1 and (qn in _SINGLE_STOP or not _CJK_RE.match(qn)))):
+        return {"ok": False, "refused": True, "score": 0.0,
+                "reason": "问句缺少可检索的概念词（纯数字/单字虚词/符号不构成概念查询），不编造定义",
+                "suggest": "请给出完整概念名或换一种问法",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
+    # 语义前置：问句不是当前库标题、但能精确对上语料同义/拼音纠错时，直接给纠正结果，
+    # 避免先做全表精排（4 万条词典库的 OOV 查询会因此快很多），也避免被偶然的子串标题抢答。
+    pre = _try_semantic(con, q, qn, threshold, t0, semantic, allow_ops=False, full_scan=False,
+                        allow_related=False, intent_hint=hint)
+    if pre is not None:
+        return pre
+    res = _ask_kb(con, q, qn, threshold, t0, allow_ops=True, full_scan=True)
+    if res.get("ok") and _is_exact_hit(res):
+        return res
+    # 主库只靠标题包含/正文间接命中时：共现近邻仅在主库无答案时兜底（同义/拼音前置已试过）
+    sres = _try_semantic(con, q, qn, threshold, t0, semantic, allow_ops=True, full_scan=True,
+                         allow_grounded=False, allow_related=not res.get("ok"), intent_hint=hint)
+    if sres is not None:
+        return sres
+    # 向量全量重排/纠错：词法已给出候选（含标题包含式弱命中/描述句内标题误命中）时，
+    # 用向量候选统一复核并纠错；词法未命中或无直接证据时等价于原向量回退。
+    vres = _vec_rerank(con, q, qn, threshold, t0, vector, res if res.get("ok") else None)
+    if vres is not None:
+        return vres
+    if builtin is None:
+        return res
+
+    def _refuse_out():
+        # 用户库为空（或未命中）但内置库也没命中/被门控：统一按「未收录」拒答，
+        # 避免空用户库时提示误导为「知识库为空」
+        if str(res.get("reason") or "").startswith("知识库为空"):
+            return {"ok": False, "refused": True, "score": 0.0,
+                    "reason": "未收录该概念，不编造定义，也不输出无关联想",
+                    "suggest": "告诉我准确意思，我马上记住（点下方「补充这条知识」）",
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
+        return res
+
+    def _builtin_pass(r):
+        if not r.get("ok"):
+            return False
+        bdom = str(r.get("domain") or "")
+        matched = " ".join(r.get("evidence", {}).get("matched_by", []))
+        if _builtin_residue_conflict(qn, r):
+            # 意图放行补位：高置信释义/用途问法且残余只含问式词时，视为「实体 + 问式」安全问句。
+            # 残余判定用 plain_norm（不做同音折叠，避免 工作→工做 之类的改写干扰切词）
+            if not (_hint_allows_desc(hint)
+                    and _hint_residue_safe(plain_norm(q), str(r.get("title") or ""), vector)):
+                return False
+            r.setdefault("evidence", {}).setdefault("matched_by", []).append(
+                _hint_label(hint) + ": 残余安全放行内置语料")
+        # 内置百科/成语/诗词/典籍/教程只用于释义类问法：事实追问（谁发明/哪一年/为什么…）
+        # 未明确问定义时不拿百科定义硬答；向量语义结果即使带着 preset 的「标题精确匹配」理由，
+        # 也不得绕过该门控（它不是用户问句直接点名的标题）
+        is_vector = (r.get("semantic") or {}).get("type") == "vector"
+        if (_BUILTIN_CORPUS_RE.search(bdom) and _FACT_ASK_RE.search(q)
+                and not _DEF_ASK_RE.search(q)
+                and (is_vector or "标题精确匹配" not in matched)):
+            # 意图近邻补位：正则把口语化释义/用途问法误判为事实追问时，按高置信近邻放行
+            if not _hint_allows_desc(hint) or float(hint.get("margin") or 0.0) < 0.12:
+                return False
+            r.setdefault("evidence", {}).setdefault("matched_by", []).append(
+                _hint_label(hint) + ": 释义/用途问法放行内置语料")
+        return True
+
+    def _as_builtin(r):
+        r.setdefault("evidence", {})["layer"] = "builtin"
+        r["evidence"]["main_refused_score"] = res.get("score", 0.0)
+        return r
+
+    bres = _ask_kb(builtin, q, qn, threshold, t0, allow_ops=False, full_scan=False)
+    b_ok = _builtin_pass(bres)
+    # 内置库的语义泛化：精确同义/拼音纠错可优先于非精确的内置词法结果；共现近邻仅在内置库无可用答案时兜底
+    bsem = _try_semantic(builtin, q, qn, threshold, t0, semantic, allow_ops=False, full_scan=False,
+                         allow_related=not b_ok, intent_hint=hint)
+    if bsem is not None:
+        bsem_type = (bsem.get("semantic") or {}).get("type", "")
+        exact_builtin = b_ok and "标题精确匹配" in " ".join(
+            bres.get("evidence", {}).get("matched_by", []))
+        if bsem_type == "related":
+            if not b_ok:
+                return _as_builtin(bsem)
+        elif not exact_builtin:
+            return _as_builtin(bsem)
+    # 内置库的向量全量重排/纠错（与主库同一套护栏；主库直接命中时仍优先主库）
+    bvec = _vec_rerank(builtin, q, qn, threshold, t0, vector, bres if b_ok else None,
+                       min_conf_delta=0.08)
+    if bvec is not None and _builtin_pass(bvec):
+        if not (res.get("ok") and _is_direct_hit(res)):
+            return _as_builtin(bvec)
+    if b_ok:
+        if res.get("ok"):
+            # 主库只靠正文间接命中：若内置库有直接标题命中且置信度明显更高，改用内置库
+            if _is_direct_hit(bres) and float(bres.get("score", 0.0)) >= float(res.get("score", 0.0)) + 0.10:
+                return _as_builtin(bres)
+            return res
+        return _as_builtin(bres)
+    return _refuse_out()
+
+
+# ---------------- P0 多步问答规划（复合问句拆成子问句序列 → 逐步求解 → 汇总） ----------------
+_PLAN_MAX_STEPS = 4
+_PLAN_Q_RE = re.compile(
+    r"是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么|怎样|如何|哪些|哪个|哪一个|哪种|多少|什么|谁|吗")
+_PLAN_Q_END_RE = re.compile(
+    r"(?:是什么|是啥|什么意思|啥意思|为什么|为啥|为何|怎么样|怎么|怎样|如何|哪些|哪个|哪一个|哪种|"
+    r"多少|谁|吗|呢|是不是|有什么|有哪些|有啥)[?？\s]*$")
+_PLAN_TAIL_FOLLOW_RE = re.compile(
+    r"^(?:那|那么|还有|另外|以及)?(?:它|它们|这个|那个|这种|这类|该|此)?"
+    r"(?:有什么|有哪些|有啥|为什么|为啥|怎么|怎样|如何|是什么|是啥|什么意思|啥意思|能不能|可不可以|是否)")
+
+
+def _plan_parts(raw):
+    """把复合问句拆成 [(子问句, 关系)]；单问句或不确定时不拆，返回 []。
+    只做保守触发：①「…分别是什么」并列列举；② 多句标点（？。；！换行）切分；
+    ③ 逗号后接省略/追问句（「X 是什么，有什么用途」）。"""
+    s = str(raw or "").strip()
+    if not s or len(s) > 120:
+        return []
+    m = re.match(r"^(.{2,30}?)的([^，。？?的和与及]{1,10})和([^，。？?的和与及]{1,10})"
+                 r"分别(?:是什么|是啥|指什么|指啥|有哪些)[?？]?$", s)
+    if m:
+        ent, a1, a2 = m.group(1).strip(), m.group(2).strip(), m.group(3).strip()
+        if ent and a1 and a2 and a1 != a2:
+            return [("%s的%s是什么" % (ent, a1), "分别"), ("%s的%s是什么" % (ent, a2), "分别")]
+    m = re.match(r"^(.{2,30}?)和(.{2,30}?)分别(?:是什么|是啥|有什么|指什么|有哪些)[?？]?$", s)
+    if m:
+        e1, e2 = m.group(1).strip(), m.group(2).strip()
+        if e1 and e2 and normalize(e1) != normalize(e2):
+            return [("%s是什么" % e1, "分别"), ("%s是什么" % e2, "分别")]
+    # 多句切分：先按 ？/！/换行（强问句信号）；再按 。/；（要求每段都以疑问词收尾，
+    # 避免把定义正文里的分号/句号误当成新问句，如「A；B是什么」的完形问法）
+    for pat, strict in ((r"[?？！!\n]+", False), (r"[。；;]+", True)):
+        clauses = [c.strip(" \t\r\n，,、") for c in re.split(pat, s)]
+        clauses = [c for c in clauses if c]
+        if 2 <= len(clauses) <= _PLAN_MAX_STEPS and all(len(c) >= 2 for c in clauses):
+            if strict:
+                if all(_PLAN_Q_END_RE.search(c) for c in clauses):
+                    return [(c, "sentence") for c in clauses]
+            elif all(_PLAN_Q_RE.search(c) for c in clauses):
+                return [(c, "sentence") for c in clauses]
+    # 逗号后接省略追问：首段必须以疑问词收尾，后续段以省略/追问句式开头
+    ps = [c.strip() for c in re.split(r"[，,]", s) if c.strip()]
+    if 2 <= len(ps) <= _PLAN_MAX_STEPS and all(len(c) >= 2 for c in ps):
+        tail_ok = all(_PLAN_TAIL_FOLLOW_RE.search(ps[i]) or _ctx_is_bare_followup(ps[i])
+                      for i in range(1, len(ps)))
+        if tail_ok and _PLAN_Q_END_RE.search(ps[0]):
+            return [(c, "followup") for c in ps]
+    return []
+
+
+def _ask_plan(con, raw, parts, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None,
+              topic=None):
+    """多步求解：逐个执行子问句（维护局部主题用于解析「它/为什么/有什么特征」式省略），
+    汇总成分步答案；任一步命中即 ok，未命中的步骤显式标注「不编造」。"""
+    t0 = time.perf_counter()
+    steps, answers = [], []
+    local_topic = topic or None
+    layers = set()
+    n_ok = 0
+    for i, (part, rel) in enumerate(parts, 1):
+        subq = part
+        resolved_from = None
+        if local_topic:
+            hit = _ctx_resolve(part, local_topic)
+            if hit:
+                nq, kind = hit
+                if nq and nq.strip() != part:
+                    subq = nq
+                    resolved_from = {"kind": kind, "from": part, "resolved": nq, "topic": local_topic}
+        r = _ask_inner(con, subq, threshold, builtin=builtin, semantic=semantic, vector=vector)
+        ok = bool(r.get("ok"))
+        n_ok += int(ok)
+        title = str(r.get("title") or "")
+        intent = str(r.get("intent") or "")
+        if ok and title and intent in ("definition", "fact", "") and " vs " not in title \
+                and "→" not in title and "->" not in title:
+            local_topic = title
+        layer = (r.get("evidence") or {}).get("layer") or ""
+        if layer:
+            layers.add(layer)
+        st = {"n": i, "query": part, "resolved": subq if subq != part else "", "relation": rel,
+              "ok": ok, "title": title, "score": round(float(r.get("score", 0.0) or 0.0), 3),
+              "intent": intent, "semantic": (r.get("semantic") or {}).get("type", ""),
+              "refused": bool(r.get("refused"))}
+        if resolved_from:
+            st["context"] = resolved_from
+        steps.append(st)
+        answers.append((st, r))
+    ok_answers = [r for st, r in answers if st["ok"]]
+    basis = "多步分解: %s → %s" % (raw, " | ".join(p for p, _ in parts))
+    if ok_answers:
+        lines = ["【多步问答 · %d 步】" % len(steps)]
+        for st, r in answers:
+            head = "①②③④"[st["n"] - 1] if st["n"] <= 4 else "%d." % st["n"]
+            if st["ok"]:
+                note = ("（按上文解析为「%s」）" % st["resolved"]) if st["resolved"] else ""
+                lines.append("%s %s%s" % (head, st["query"], note))
+                lines.append(str(r.get("reply") or "").strip())
+            else:
+                lines.append("%s %s → 未收录/未命中（不编造）" % (head, st["query"]))
+        res = {"ok": True, "title": "多步问答(%d步)" % len(steps), "intent": "plan",
+               "domain": "多步推理", "reply": "\n".join(lines),
+               "score": round(max(float(r.get("score", 0.0) or 0.0) for r in ok_answers), 3),
+               "evidence": {"matched_by": [basis], "layer": "+".join(sorted(layers)) or "plan",
+                            "plan": steps},
+               "plan": {"n": len(steps), "n_ok": n_ok, "steps": steps}}
+    else:
+        res = {"ok": False, "refused": True, "score": 0.0, "intent": "plan",
+               "reason": "复合问句的各子问题均未命中，不编造答案",
+               "suggest": "试着把其中一个子问题单独提问，或补充相关词条",
+               "evidence": {"matched_by": [basis], "layer": "+".join(sorted(layers)) or "plan",
+                            "plan": steps},
+               "plan": {"n": len(steps), "n_ok": 0, "steps": steps}}
+    res["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+    return res
+
+
+def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None, session=None):
+    """对外问答入口。session=None 为单轮问答（旧行为完全不变）；传入 Session 时启用多轮会话上下文：
+    记录每轮问答主题，并在后续「它/为什么/有什么特征/和X比哪个大」等指代或省略追问时，
+    按最近一次成功命中的主题改写问句，再把上下文解析信息（context/turn/evidence）附在结果上。"""
+    raw = str(query or "").strip()
+    q = raw
+    ctx = None
+    if session is not None:
+        topic = session.last_topic()
+        if topic:
+            hit = _ctx_resolve(raw, topic)
+            if hit:
+                nq, kind = hit
+                if nq and nq.strip() != raw:
+                    q = nq
+                    ctx = {"kind": kind, "from": raw, "resolved": nq, "topic": topic}
+    parts = _plan_parts(q)
+    if len(parts) > 1:
+        res = _ask_plan(con, q, parts, threshold, builtin=builtin, semantic=semantic,
+                        vector=vector, topic=(session.last_topic() if session is not None else None))
+    else:
+        res = _ask_inner(con, q, threshold, builtin=builtin, semantic=semantic, vector=vector)
+    if session is not None:
+        res["session"] = session.sid
+        res["turn"] = session.add(raw, res, resolved_query=(q if ctx else None), ctx=ctx)
+        if ctx is not None:
+            res["context"] = dict(ctx, turn=res["turn"])
+            if res.get("ok"):
+                ev = res.setdefault("evidence", {})
+                ev["matched_by"] = ["会话上下文(%s): %s → %s" % (ctx["kind"], ctx["from"], ctx["resolved"])] \
+                    + list(ev.get("matched_by", []))
+                if isinstance(res.get("reply"), str) and res["reply"]:
+                    res["reply"] = "（多轮上下文：按上文「%s」把「%s」解析为「%s」）\n%s" % (
+                        ctx["topic"], ctx["from"], ctx["resolved"], res["reply"])
+    return res
+
+
+
+
+
 def load_token(db_path=None):
     p = pathlib.Path(db_path).parent if db_path else DATA
     p.mkdir(parents=True, exist_ok=True)
@@ -4394,8 +4445,12 @@ PAGE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <title>MiniBrain · 最小可行知识问答原型</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0f1219;color:#e6edf7;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}
-main{max-width:920px;margin:32px auto;padding:0 20px}h1{font-size:20px;font-weight:500;margin:0 0 4px}
-.sub{color:#8b98ad;font-size:12px;margin-bottom:20px}
+main{max-width:980px;margin:24px auto;padding:0 20px}h1{font-size:20px;font-weight:500;margin:0 0 4px}
+.sub{color:#8b98ad;font-size:12px;margin-bottom:14px}
+.tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.tabs button{background:#1a2130;color:#a9b6c9;border:1px solid #283143;border-radius:8px;padding:7px 16px;cursor:pointer;font-size:13px}
+.tabs button.on{background:#2563eb;color:#fff;border-color:#2563eb}
+section{display:none}section.on{display:block}
 .card{background:#161b26;border:1px solid #283143;border-radius:10px;padding:16px;margin-bottom:16px}
 h2{font-size:15px;font-weight:500;margin:0 0 10px}textarea,input{width:100%;background:#0f1219;color:#e6edf7;border:1px solid #334056;border-radius:6px;padding:9px;font:13px/1.5 inherit}
 textarea{min-height:92px;resize:vertical}button{background:#2563eb;color:#fff;border:0;border-radius:6px;padding:8px 16px;cursor:pointer;font-size:13px}
@@ -4403,19 +4458,37 @@ button.alt{background:#334056}button:hover{opacity:.9}.row{display:flex;gap:8px;
 .tag{display:inline-block;padding:1px 7px;border-radius:4px;background:#1e3a5f;color:#93c5fd;font-size:11px;margin-right:6px}
 .out{background:#0f1219;border:1px solid #283143;border-radius:6px;padding:12px;margin-top:12px;white-space:pre-wrap;font-size:13px}
 .muted{color:#8b98ad;font-size:12px}.err{color:#fca5a5}.ok{color:#86efac}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:#161b26;border:1px solid #283143;border-radius:10px;padding:12px}
+.kpi b{display:block;font-size:22px;font-weight:600}.kpi span{color:#8b98ad;font-size:12px}
+.kpi.warn b{color:#fca5a5}
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #20293a}th{color:#8b98ad;font-weight:500}
+.bar{height:10px;border-radius:5px;background:#2563eb;display:inline-block;vertical-align:middle}
+.fb-item{padding:6px 0;border-bottom:1px solid #20293a;font-size:12.5px}
+#gsWrap{overflow:auto;background:#0f1219;border:1px solid #283143;border-radius:6px;margin-top:12px}
+#gsWrap svg{display:block;min-width:680px}
+.gnode{cursor:pointer}.gnode:hover circle{stroke-width:2.5}
+.gedge{stroke:#334056;stroke-width:1.2;fill:none}.gedge.cause{stroke:#b45309}
+.gedgeLbl{fill:#8b98ad;font-size:10px}
+.gtitle{fill:#e6edf7;font-size:12px;pointer-events:none}
+.gsub{fill:#8b98ad;font-size:10px;pointer-events:none}
+.feedrow{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #20293a;font-size:12.5px;gap:10px}
+.st-added{color:#86efac}.st-updated{color:#fbbf24}.st-skipped{color:#8b98ad}
 </style></head><body><main>
 <h1>MiniBrain · 最小可行知识问答原型</h1>
 <div class="sub">预切中文 bigram + FTS5 倒排召回 / 同音·同义·别名·单字兜底 · 置信度拒答 · 语义泛化（拼音纠错·语料同义·共现近邻） · 向量语义重排/纠错 · 多轮会话上下文 · 内置 26 学科图谱 + 内置精确计算 · AST 白名单沙盒 · 本地 token 鉴权 · 零第三方依赖</div>
-<div class="card"><h2>1. 问答与证据</h2>
+<div class="tabs" id="tabs">
+<button data-t="ask" class="on">问答</button><button data-t="feed">知识导入 / 批量投喂</button>
+<button data-t="graph">知识图谱</button><button data-t="eval">评测看板</button>
+</div>
+<section id="t-ask" class="on">
+<div class="card"><h2>问答与证据</h2>
 <input id="q" placeholder="试试：100以内有多少个质数 / 理想气体状态方程是什么 / 五谷丰登是什么意思 / 量子石榴石谐振腔是什么">
 <div class="row"><input id="sid" value="default" placeholder="会话 ID（清空 = 单轮问答）" style="width:200px"><button id="newBtn" class="alt">开启新会话</button><span class="muted">多轮：可接着问「它有什么特征」「为什么」「和地球比哪个大」</span></div>
 <div class="row"><button id="askBtn">提问</button><span class="muted" id="qstat"></span></div>
 <div id="qout"></div></div>
-<div class="card"><h2>2. 知识导入（训练 = 写入词条，不训练权重）</h2>
-<textarea id="feed" placeholder="每行一条：概念：定义&#10;例如：星弦引擎：一种虚拟的柔性计算架构，特征是把任务切成星屑片后并行折叠，代号 XC-7，别名：星弦核，由苍梧实验室提出。"></textarea>
-<div class="row"><button id="feedBtn">导入</button><span class="muted" id="fstat"></span></div>
-<div id="fout"></div></div>
-<div class="card"><h2>3. Python AST 白名单沙盒</h2>
+<div class="card"><h2>Python AST 白名单沙盒</h2>
 <textarea id="code" style="min-height:66px">total = 0
 for i in range(1, 11):
     total += i
@@ -4423,11 +4496,38 @@ print("sum =", total)
 </textarea>
 <div class="row"><input id="expr" placeholder="call_expr（可选，例如 total）" style="width:240px"><button id="runBtn" class="alt">运行</button></div>
 <div id="sout"></div></div>
-<div class="card"><h2>4. 拒答反馈闭环</h2>
+<div class="card"><h2>拒答反馈闭环</h2>
 <input id="fbq" placeholder="未命中的问题"><div class="row"></div>
 <textarea id="fbd" placeholder="补充的准确定义" style="min-height:56px"></textarea>
 <div class="row"><button id="fbBtn" class="alt">记录并入库</button><span class="muted" id="fbstat"></span></div>
 <div id="fbout"></div></div>
+</section>
+<section id="t-feed">
+<div class="card"><h2>单条导入（训练 = 写入词条，不训练权重）</h2>
+<textarea id="feed" placeholder="每行一条：概念：定义&#10;例如：星弦引擎：一种虚拟的柔性计算架构，特征是把任务切成星屑片后并行折叠，代号 XC-7，别名：星弦核，由苍梧实验室提出。"></textarea>
+<div class="row"><button id="feedBtn">导入</button><span class="muted" id="fstat"></span></div>
+<div id="fout"></div></div>
+<div class="card"><h2>批量投喂管理</h2>
+<div class="row" style="margin-top:0"><span class="muted">粘贴多段文本或 JSON 数组（title/definition/aliases/domain/features），逐条解析入库并回显状态；来源标记：</span>
+<input id="bfsrc" value="批量导入" style="width:140px"></div>
+<textarea id="bftext" style="min-height:140px" placeholder="雾铃草：一种虚构植物，只在月相亏时释放银色孢子。&#10;逆熵钟摆：一种虚构物理装置，特征是封闭系统内熵值周期性回落。&#10;或 [&quot;title&quot;:&quot;…&quot;, &quot;definition&quot;:&quot;…&quot;] JSON 数组"></textarea>
+<div class="row"><button id="bfBtn">批量投喂</button><button id="bfChk" class="alt">仅解析预览（不写入）</button><span class="muted" id="bfstat"></span></div>
+<div id="bfout"></div></div>
+</section>
+<section id="t-graph">
+<div class="card"><h2>知识图谱（term_links 因果/提及关联）</h2>
+<div class="row" style="margin-top:0"><input id="gterm" placeholder="词条标题或子串，例如：青霉素 / 星弦引擎" style="flex:1"><span class="muted">深度</span><input id="gdepth" type="number" min="1" max="3" value="2" style="width:56px"><button id="gBtn">查看关联</button></div>
+<div class="muted" id="gstat" style="margin-top:8px"></div>
+<div id="gsWrap"></div>
+<div class="muted" style="margin-top:8px">点击节点可跳转查询该词条；橙色边为因果（cause）方向，悬停节点显示关联证据。</div>
+</div></section>
+<section id="t-eval">
+<div id="ekpis" class="kpis"></div>
+<div class="card"><h2>词条来源分布（Top 8）</h2><div id="esrc"></div></div>
+<div class="card"><h2>词条领域分布（Top 8）</h2><div id="edom"></div></div>
+<div class="card"><h2>最近拒答反馈（闭环队列，最多 10 条）</h2><div id="efb"></div></div>
+<div class="row"><button id="evalBtn" class="alt">刷新看板</button><span class="muted" id="estat"></span></div>
+</section>
 </main><script>
 const TOKEN = __TOKEN__;
 async function api(path, body){
@@ -4438,6 +4538,11 @@ function show(el, obj, cls){
   el.className = 'out ' + (cls||'');
   el.textContent = JSON.stringify(obj, null, 2);
 }
+document.getElementById('tabs').onclick = e => {
+  const b = e.target.closest('button'); if(!b) return;
+  for(const x of document.querySelectorAll('#tabs button')) x.classList.toggle('on', x===b);
+  for(const s of document.querySelectorAll('main section')) s.classList.toggle('on', s.id === 't-'+b.dataset.t);
+};
 document.getElementById('askBtn').onclick = async () => {
   const t0 = performance.now();
   const sid = document.getElementById('sid').value.trim();
@@ -4459,6 +4564,33 @@ document.getElementById('feedBtn').onclick = async () => {
   document.getElementById('fstat').textContent = '新增 '+d.added+' 条，当前 '+d.total+' 条';
   show(document.getElementById('fout'), d, 'ok');
 };
+// —— 批量投喂 ——
+function renderBatch(d, preview){
+  const el = document.getElementById('bfout');
+  if(!d.items || !d.items.length){ el.className='out muted'; el.textContent = preview ? '无可解析条目' : '未解析出任何条目（检查「标题：定义」或 JSON 数组格式）'; return; }
+  el.className = 'out';
+  let h = '';
+  for(const it of d.items){
+    h += '<div class="feedrow"><span><b>'+it.title+'</b>'+(it.domain?' <span class="tag">'+it.domain+'</span>':'')+
+      (it.warnings&&it.warnings.length?' <span class="err">'+it.warnings[0]+'</span>':'')+'</span>'+
+      '<span class="st-'+it.status+'">'+(preview?'预览':'')+it.status+'</span></div>';
+  }
+  if(d.skipped_lines && d.skipped_lines.length) h += '<div class="err" style="margin-top:8px">跳过行：'+d.skipped_lines.join('；')+'</div>';
+  if(d.summary) h += '<div class="muted" style="margin-top:8px">合计：新增 '+d.summary.added+' · 更新 '+d.summary.updated+' · 跳过 '+d.summary.skipped+'</div>';
+  el.innerHTML = h;
+}
+document.getElementById('bfChk').onclick = async () => {
+  const text = document.getElementById('bftext').value;
+  const warns = [];
+  const r = await api('/api/feed_batch', {text: text, source: document.getElementById('bfsrc').value});
+  renderBatch(r, true);
+  document.getElementById('bfstat').textContent = '预览 '+r.items.length+' 条（未写入）';
+};
+document.getElementById('bfBtn').onclick = async () => {
+  const r = await api('/api/feed_batch', {text: document.getElementById('bftext').value, source: document.getElementById('bfsrc').value});
+  renderBatch(r, false);
+  document.getElementById('bfstat').textContent = '新增 '+r.summary.added+' · 更新 '+r.summary.updated+' · 跳过 '+r.summary.skipped;
+};
 document.getElementById('runBtn').onclick = async () => {
   const d = await api('/api/sandbox', {code: document.getElementById('code').value, call_expr: document.getElementById('expr').value});
   show(document.getElementById('sout'), d, d.ok?'ok':'err');
@@ -4468,6 +4600,102 @@ document.getElementById('fbBtn').onclick = async () => {
   document.getElementById('fbstat').textContent = d.ok ? '已记录并入库' : '提交失败';
   show(document.getElementById('fbout'), d, d.ok?'ok':'err');
 };
+// —— 知识图谱 ——
+const GS = 680, GH = 460, CX = GS/2, CY = GH/2, R1 = 130, R2 = 200;
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+function renderGraph(d){
+  const wrap = document.getElementById('gsWrap');
+  document.getElementById('gstat').textContent = '根词条「'+d.term+'」· '+d.nodes.length+' 节点 / '+d.edges.length+' 边 · 深度 '+d.depth;
+  if(!d.nodes.length){ wrap.innerHTML=''; return; }
+  const pos = {};
+  const ring = {0:[],1:[],2:[],3:[]};
+  for(const n of d.nodes) ring[n.depth].push(n);
+  const root = ring[0][0]; pos[root.id] = [CX, CY];
+  const arc = (idx, cnt, base) => base ? base + (idx - (cnt-1)/2) * 0.9 : idx * 2*Math.PI/Math.max(cnt,1);
+  ring[1].forEach((n, i) => {
+    const a = arc(i, ring[1].length, 0);
+    pos[n.id] = [CX + R1*Math.cos(a), CY + R1*Math.sin(a)];
+    n._a = a;
+  });
+  ring[2].forEach((n, i) => {
+    // 找父节点角度，围绕父角展开
+    const e = d.edges.find(x => x.dst===n.id && pos[x.src] && d.nodes.find(nn=>nn.id===x.src && nn.depth===1));
+    const parent = e ? pos[e.src] : null; const pa = e ? d.nodes.find(nn=>nn.id===e.src)._a : null;
+    const a = arc(i, Math.max(ring[2].length,1), pa!==null&&pa!==undefined ? pa : 0);
+    pos[n.id] = [CX + R2*Math.cos(a), CY + R2*Math.sin(a)];
+  });
+  let svg = '<svg width="'+GS+'" height="'+GH+'" viewBox="0 0 '+GS+' '+GH+'">';
+  for(const e of d.edges){
+    const a = pos[e.src], b = pos[e.dst]; if(!a||!b) continue;
+    const cls = 'gedge'+(e.rel && e.rel.indexOf('cause')>=0 ? ' cause':'');
+    svg += '<path class="'+cls+'" d="M'+a[0]+' '+a[1]+' Q'+(a[0]+b[0])/2+' '+(a[1]+b[1])/2-14+' '+b[0]+' '+b[1]+'"/>';
+    svg += '<text class="gedgeLbl" x="'+((a[0]+b[0])/2+6)+'" y="'+((a[1]+b[1])/2-6)+'">'+esc(e.rel)+' '+e.confidence+'</text>';
+  }
+  for(const n of d.nodes){
+    const p = pos[n.id]; if(!p) continue;
+    const r = n.depth===0 ? 16 : (n.depth===1 ? 11 : 8);
+    const col = n.depth===0 ? '#2563eb' : (n.depth===1 ? '#0e7490' : '#334056');
+    svg += '<g class="gnode" data-title="'+esc(n.title)+'" transform="translate('+p[0]+','+p[1]+')">';
+    svg += '<title>'+esc(n.title+' · '+n.domain)+'</title>';
+    svg += '<circle r="'+r+'" fill="'+col+'" stroke="#7dd3fc" stroke-width="1"/>';
+    const dy = n.depth===0 ? 30 : r+13;
+    svg += '<text class="gtitle" y="'+dy+'" text-anchor="middle">'+esc(n.title)+'</text>';
+    if(n.depth<2) svg += '<text class="gsub" y="'+(dy+13)+'" text-anchor="middle">'+esc(n.domain||'')+'</text>';
+    svg += '</g>';
+  }
+  svg += '</svg>';
+  wrap.innerHTML = svg;
+  wrap.querySelectorAll('.gnode').forEach(g => g.onclick = () => {
+    document.getElementById('gterm').value = g.dataset.title;
+    loadGraph();
+  });
+}
+async function loadGraph(){
+  const term = document.getElementById('gterm').value.trim();
+  if(!term){ document.getElementById('gstat').textContent = '请输入词条标题'; return; }
+  const d = await api('/api/graph?term='+encodeURIComponent(term)+'&depth='+document.getElementById('gdepth').value);
+  if(!d.ok){ document.getElementById('gstat').textContent = d.error + (d.suggest? ' · '+d.suggest:''); document.getElementById('gsWrap').innerHTML=''; return; }
+  renderGraph(d);
+}
+document.getElementById('gBtn').onclick = loadGraph;
+document.getElementById('gterm').onkeydown = e => { if(e.key==='Enter') loadGraph(); };
+// —— 评测看板 ——
+function kpi(label, val, warn){
+  return '<div class="kpi'+(warn?' warn':'')+'"><b>'+val+'</b><span>'+label+'</span></div>';
+}
+function bars(el, rows, key){
+  if(!rows.length){ el.innerHTML = '<span class="muted">暂无数据</span>'; return; }
+  const mx = rows[0].n || 1;
+  el.innerHTML = '<table>' + rows.map(r =>
+    '<tr><th style="width:34%">'+esc(r[key])+'</th><td><span class="bar" style="width:'+Math.max(4, Math.round(r.n/mx*260))+'px"></span> '+r.n+'</td></tr>').join('') + '</table>';
+}
+async function loadEval(){
+  const d = await api('/api/eval');
+  if(!d.ok){ document.getElementById('estat').textContent = '加载失败'; return; }
+  const rt = d.runtime, st = d.status;
+  document.getElementById('ekpis').innerHTML =
+    kpi('累计查询', rt.queries) + kpi('拒答次数', rt.refused) +
+    kpi('拒答率', rt.queries ? Math.round(rt.refused/rt.queries*100)+'%' : '—') +
+    kpi('平均响应 ms', rt.avg_ms) + kpi('服务时长', Math.round(rt.uptime_s/60)+' 分') +
+    kpi('词条总数', st.terms) + kpi('内置语料', st.builtin_terms) +
+    kpi('活跃会话', st.sessions) + kpi('过期词条', st.expired_terms, st.expired_terms>0) +
+    kpi('投喂次数', rt.feeds) + kpi('向量/神经层', (st.vector?'P':'—')+(st.neural?'+N':''), st.stale.vector||st.stale.neural) +
+    kpi('意图分类', st.intent ? '启用' : '未启用');
+  bars(document.getElementById('esrc'), d.sources, 'source');
+  bars(document.getElementById('edom'), d.domains, 'domain');
+  const fb = document.getElementById('efb');
+  fb.innerHTML = d.recent_feedback.length ? d.recent_feedback.map(f =>
+    '<div class="fb-item"><b>'+esc(f.query)+'</b>'+(f.auto_added?' <span class="tag">已自动入库</span>':'')+
+    '<div class="muted">'+esc(f.definition||'')+'</div></div>').join('')
+    : '<span class="muted">暂无拒答反馈</span>';
+  const staleMsg = [];
+  if(st.stale.vector) staleMsg.push('向量库待重建');
+  if(st.stale.neural) staleMsg.push('神经向量库待重建');
+  document.getElementById('estat').textContent = staleMsg.length ? '保鲜提示：'+staleMsg.join('，') : '参考库均为最新';
+  // stale 单独标红
+  if(staleMsg.length) document.querySelector('#ekpis .kpi:nth-child(11)').classList.add('warn');
+}
+document.getElementById('evalBtn').onclick = loadEval;
 </script></body></html>"""
 
 
@@ -4493,6 +4721,9 @@ def _expired_term_count(con, builtin=None):
 def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=None,
                  session_store=None, main_db_path=None):
     sessions = session_store if session_store is not None else SessionStore()
+    # 运行统计（评测看板用）：do_POST 在 DB_LOCK 内执行，无需额外加锁
+    stats = {"queries": 0, "refused": 0, "ms_sum": 0.0, "max_ms": 0.0,
+             "feeds": 0, "started": time.time()}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -4530,12 +4761,7 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
                 return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
             if not self._auth():
                 return self._send(401, {"ok": False, "error": "UNAUTHORIZED"})
-            if p == "/api/status":
-                n_terms = con.execute("SELECT count(*) FROM terms").fetchone()[0]
-                n_fb = con.execute("SELECT count(*) FROM feedback").fetchone()[0]
-                b_terms = builtin.execute("SELECT count(*) FROM terms").fetchone()[0] if builtin is not None else 0
-                nk = getattr(vector, "neural", None) if vector is not None else None
-                ik = getattr(vector, "intent", None) if vector is not None else None
+            if p in ("/api/status", "/api/eval"):
 
                 def _ref_built(path):
                     # 参考库构建完成时间（built_at 字符串 → unix ts）；打不开时返回 0 表示未知
@@ -4549,6 +4775,11 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
 
                 # 参考库保鲜提示：主库最新词条时间晚于参考库构建时间（投喂后未重建）时标记 stale。
                 # 用词条时间而非文件 mtime——服务启动 touch 主库文件会造成误报。
+                n_terms = con.execute("SELECT count(*) FROM terms").fetchone()[0]
+                n_fb = con.execute("SELECT count(*) FROM feedback").fetchone()[0]
+                b_terms = builtin.execute("SELECT count(*) FROM terms").fetchone()[0] if builtin is not None else 0
+                nk = getattr(vector, "neural", None) if vector is not None else None
+                ik = getattr(vector, "intent", None) if vector is not None else None
                 main_created = 0.0
                 try:
                     main_created = float(con.execute(
@@ -4560,21 +4791,43 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
                     stale["vector"] = main_created > _ref_built(vector.path)
                 if main_created > 0 and nk is not None:
                     stale["neural"] = main_created > _ref_built(nk.path)
-                return self._send(200, {"ok": True, "terms": n_terms, "feedback": n_fb,
-                                        "builtin": builtin is not None, "builtin_terms": b_terms,
-                                        "semantic": semantic is not None,
-                                        "vector": vector is not None,
-                                        "vector_model": (vector.model if vector is not None else ""),
-                                        "neural": nk is not None,
-                                        "neural_model": (nk.model if nk is not None else ""),
-                                        "intent": ik is not None,
-                                        "intent_model": (ik.model if ik is not None else ""),
-                                        "intent_intents": (sorted(ik._exemplars()) if ik is not None else []),
-                                        "stale": stale,
-                                        "sessions": sessions.count(),
-                                        "sessions_backend": type(sessions).__name__,
-                                        "expired_terms": _expired_term_count(con, builtin),
-                                        "threshold": ACCEPT_SCORE, "bind": "127.0.0.1"})
+                status = {"ok": True, "terms": n_terms, "feedback": n_fb,
+                          "builtin": builtin is not None, "builtin_terms": b_terms,
+                          "semantic": semantic is not None,
+                          "vector": vector is not None,
+                          "vector_model": (vector.model if vector is not None else ""),
+                          "neural": nk is not None,
+                          "neural_model": (nk.model if nk is not None else ""),
+                          "intent": ik is not None,
+                          "intent_model": (ik.model if ik is not None else ""),
+                          "intent_intents": (sorted(ik._exemplars()) if ik is not None else []),
+                          "stale": stale,
+                          "sessions": sessions.count(),
+                          "sessions_backend": type(sessions).__name__,
+                          "expired_terms": _expired_term_count(con, builtin),
+                          "threshold": ACCEPT_SCORE, "bind": "127.0.0.1"}
+                if p == "/api/status":
+                    return self._send(200, status)
+                # /api/eval：评测看板 = 运行统计 + 库规模/分布 + 保鲜 + 最近反馈
+                runtime = dict(stats)
+                runtime["avg_ms"] = round(stats["ms_sum"] / stats["queries"], 1) if stats["queries"] else 0.0
+                runtime["uptime_s"] = round(time.time() - stats["started"], 0)
+                del runtime["started"], runtime["ms_sum"], runtime["max_ms"]
+                try:
+                    sources = [{"source": r[0] or "(未标注)", "n": r[1]} for r in con.execute(
+                        "SELECT source, count(*) FROM terms GROUP BY source ORDER BY 2 DESC LIMIT 8")]
+                    domains = [{"domain": r[0] or "(未标注)", "n": r[1]} for r in con.execute(
+                        "SELECT domain, count(*) FROM terms GROUP BY domain ORDER BY 2 DESC LIMIT 8")]
+                    recent_fb = [{"query": r[0], "definition": (r[1] or "")[:80],
+                                  "auto_added": bool(r[2]), "at": r[3]}
+                                 for r in con.execute(
+                        "SELECT query, definition, auto_added, created_at FROM feedback "
+                        "ORDER BY id DESC LIMIT 10")]
+                except sqlite3.Error:
+                    sources, domains, recent_fb = [], [], []
+                return self._send(200, {"ok": True, "runtime": runtime, "status": status,
+                                        "sources": sources, "domains": domains,
+                                        "recent_feedback": recent_fb})
             if p == "/api/tool/schema":
                 import llm_bridge
                 return self._send(200, {"ok": True, "tools": [llm_bridge.TOOL_SCHEMA]})
@@ -4587,6 +4840,63 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
             if p == "/api/list":
                 return self._send(200, {"ok": True, "items": [
                     dict(r) for r in con.execute("SELECT title,domain,source,created_at FROM terms ORDER BY id")]})
+            if p == "/api/graph":
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                term = str((qs.get("term") or [""])[0]).strip()[:60]
+                try:
+                    depth = max(1, min(3, int((qs.get("depth") or ["2"])[0])))
+                except ValueError:
+                    depth = 2
+                if not term:
+                    return self._send(400, {"ok": False, "error": "term 必填"})
+                # 根节点：精确标题 → 标题包含（取词典序最小，确定性）
+                row = con.execute("SELECT id,title,domain FROM terms WHERE title=? ORDER BY id",
+                                  (term,)).fetchone()
+                if row is None:
+                    row = con.execute(
+                        "SELECT id,title,domain FROM terms WHERE title LIKE ? "
+                        "ORDER BY title, id LIMIT 1", ("%" + term + "%",)).fetchone()
+                if row is None:
+                    return self._send(404, {"ok": False, "error": "未收录该词条: %s" % term,
+                                            "suggest": "请确认词条已在知识导入页写入，或换用标题子串"})
+                nodes, edges = {row["id"]: {"id": row["id"], "title": row["title"],
+                                            "domain": row["domain"], "depth": 0}}, []
+                frontier = [row["id"]]
+                MAX_NODES = 48
+                for d in range(1, depth + 1):
+                    if not frontier or len(nodes) >= MAX_NODES:
+                        break
+                    ph = ",".join("?" * len(frontier))
+                    rows = con.execute(
+                        "SELECT src_id,dst_id,rel,evidence,confidence FROM term_links "
+                        "WHERE src_id IN (%s) OR dst_id IN (%s) "
+                        "ORDER BY confidence DESC, id LIMIT 200" % (ph, ph),
+                        frontier + frontier).fetchall()
+                    nxt = []
+                    for r in rows:
+                        other = r["dst_id"] if r["src_id"] in nodes else r["src_id"]
+                        if other in nodes:
+                            continue
+                        if len(nodes) >= MAX_NODES:
+                            break
+                        t = con.execute("SELECT title,domain FROM terms WHERE id=?",
+                                        (other,)).fetchone()
+                        if t is None:
+                            continue
+                        nodes[other] = {"id": other, "title": t["title"],
+                                        "domain": t["domain"], "depth": d}
+                        nxt.append(other)
+                    # 边只在已入图节点之间生成，标注方向（因果边有向）
+                    ids = list(nodes)
+                    for r in rows:
+                        if r["src_id"] in nodes and r["dst_id"] in nodes:
+                            edges.append({"src": r["src_id"], "dst": r["dst_id"],
+                                          "rel": r["rel"] or "mention",
+                                          "evidence": (r["evidence"] or "")[:60],
+                                          "confidence": round(float(r["confidence"] or 0), 2)})
+                    frontier = nxt
+                return self._send(200, {"ok": True, "term": row["title"], "depth": depth,
+                                        "nodes": list(nodes.values()), "edges": edges[:120]})
             return self._send(404, {"ok": False, "error": "NOT_FOUND"})
 
         def _do_POST(self):
@@ -4600,8 +4910,14 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
             if p == "/api/ask":
                 sid = str(body.get("session") or "").strip()[:64]
                 sess = sessions.get(sid) if sid else None
+                _t0 = time.perf_counter()
                 resp = ask(con, body.get("text", ""), builtin=builtin, semantic=semantic, vector=vector,
                            session=sess)
+                _ms = (time.perf_counter() - _t0) * 1000.0
+                stats["queries"] += 1
+                stats["refused"] += 1 if resp.get("refused") else 0
+                stats["ms_sum"] += _ms
+                stats["max_ms"] = max(stats["max_ms"], _ms)
                 if sess is not None:
                     resp["session"] = sid
                 return self._send(200, resp)
@@ -4622,7 +4938,32 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
                 sessions.reset(sid)
                 return self._send(200, {"ok": True, "session": sid, "reset": True})
             if p == "/api/feed":
+                stats["feeds"] += 1
                 return self._send(200, feed(con, body.get("text", "")))
+            if p == "/api/feed_batch":
+                # 批量投喂：逐条解析、逐条写入，回显 per-item 状态供管理页展示
+                text = str(body.get("text", ""))
+                source = str(body.get("source") or "批量导入")[:40]
+                warns = []
+                items = parse_feed(text, warns)
+                if not items:
+                    return self._send(200, {"ok": True, "items": [],
+                                            "skipped_lines": warns[:10],
+                                            "summary": {"added": 0, "updated": 0, "skipped": 0}})
+                out, n_added, n_updated = [], 0, 0
+                for it in items:
+                    single = json.dumps([it], ensure_ascii=False)
+                    r = feed(con, single, source=source)
+                    st = "added" if r.get("added") else ("updated" if r.get("updated") else "skipped")
+                    n_added += 1 if st == "added" else 0
+                    n_updated += 1 if st == "updated" else 0
+                    out.append({"title": it["title"], "domain": it.get("domain") or "",
+                                "status": st, "warnings": r.get("warnings", [])})
+                stats["feeds"] += 1
+                return self._send(200, {"ok": True, "items": out,
+                                        "skipped_lines": warns[:10],
+                                        "summary": {"added": n_added, "updated": n_updated,
+                                                    "skipped": len(items) - n_added - n_updated}})
             if p == "/api/feedback":
                 q = str(body.get("query", "")).strip()
                 d = str(body.get("definition", "")).strip()
@@ -4719,6 +5060,9 @@ SELFTEST_CASES = [
     ("水的化学式2030是什么", False),           # 标题包含 + 伪造年份后缀
     ("星弦引擎2030是什么", False),             # 标题前缀 + 伪造年份
 ]
+
+
+
 
 
 def selftest():

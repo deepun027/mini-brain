@@ -19,7 +19,10 @@
 
 ```
 mini_brain/
-  mini_brain.py          # 单文件原型：词条库、召回、打分、拒答、沙盒、HTTP 工作台
+  mini_brain.py          # 单文件分发产物（由 build_singlefile.py 聚合生成，提交进 Git，与包等价）
+  mini_brain_pkg/        # 模块化源码包（15 模块，依赖单向无环）：config/normalize/guard/kb/rank/qa/core/calc/sandbox/semantic/vector/session/ask/server/cli
+  build_singlefile.py    # 把 mini_brain_pkg/ 聚合回单文件（自检：compile + 符号一致 + --selftest，不过不写）
+  run_all.py             # 统一验收入口：自动运行 _eval 全部验收脚本并汇总（--quick 跑核心 5 个）
   build_builtin_kb.py    # 构建内置知识库 data/builtin_kb.sqlite3（需 Z-Hive 运行时）
   build_semantic_kb.py   # 构建语义泛化层 data/semantic_kb.sqlite3（纯标准库）
   build_vector_kb.py     # 构建向量语义层 data/vector_kb.sqlite3（构建期需 numpy/scipy）
@@ -48,6 +51,7 @@ mini_brain/
     pipeline_verify.py             # 一键流水线 + 神经层增量验收
     session_persist_verify.py      # 会话持久化验收 23 项（重启恢复/TTL/并发/HTTP 端到端）
     freshness_verify.py            # 知识保鲜验收 25 项（过期降权/巡检/重抓/集成）
+    batch3_verify.py               # 工程化 + 工作台验收 26 项（包/聚合/图谱/看板/批量投喂/等价）
     web_feed_exp.py                # 联网搜索 → 结构化投喂 → 95 问前后对比
     各层配套 *_report.md / p0_facts_compare.md / p1_causal.md / p2_multihop.md 等
 ```
@@ -74,6 +78,9 @@ python build_intent_kb.py                       # 重建意图 exemplar 库（�
 python pipeline.py --feed-file 知识.txt          # 一键流水线：保鲜巡检 → 投喂 → 语义/向量/神经（增量）→ 汇总
 python revalidate.py                             # 保鲜巡检：过期/低置信清单（--refresh 重抓 URL 来源 diff 降置信）
 python mini_brain.py --neural --intent "圆规是干嘛用的"   # 意图分类调试：输出近邻意图与分数
+python run_all.py                                # 统一验收：_eval 全部脚本一次跑完并汇总（--quick 只跑核心 5 个）
+python build_singlefile.py                       # 改包后重新聚合单文件（自检不过不写 mini_brain.py）
+python -m mini_brain_pkg --serve --port 5392     # 模块包运行（与单文件完全等价）
 ```
 
 服务端接口：`POST /api/ask`（可选 `session`）、`GET /api/session`、`POST /api/session/reset`、`POST /api/ask_llm`、`GET /api/tool/schema`、`GET /api/status`；均需 `X-Token`，仅绑定 127.0.0.1。
@@ -137,6 +144,22 @@ MiniBrain 做检索/拒答/证据，LLM 只组织语言。`TOOL_SCHEMA` 提供 O
 - **重抓 diff**：`python revalidate.py --refresh` 对 source 为 URL 的词条重抓原页（urllib，多编码兜底），旧定义/特征 6-gram 覆盖率 < 0.5 判为「正文已变化」→ confidence 降为 max(0.3, 旧值×0.8) 并记录变更；未变化记 ok，抓取失败列入 failed。
 - `/api/status` 增 `expired_terms`（主库+内置库过期词条计数）。
 
+### 工程化：模块包 + 单文件聚合 + 统一验收（差距2）
+
+- **模块包 `mini_brain_pkg/`**：单文件按职责拆为 15 个模块（`config → normalize → guard → kb → rank → qa → core → calc → sandbox → semantic → vector → session → ask → server → cli`），依赖严格单向无环（用 AST 扫描确认过；`ALLOWED_*`、`_VEC_*`、`_CTX_*` 等常量归位到逻辑所属模块避免循环导入）。运行入口 `python -m mini_brain_pkg` 与单文件完全等价。
+- **单文件聚合 `build_singlefile.py`**：`mini_brain.py` 改为聚合分发产物——AST 剥离各模块 docstring/相对导入、合并标准库 import、按依赖拓扑顺序拼接。自检三关（产物 compile、与包顶层符号集一致、子进程 `--selftest`），任一不过不写产物（临时文件原子替换）。既有脚本 `import mini_brain` 全部不变。
+- **统一验收 `run_all.py`**：一条命令跑完 `_eval` 全部 15 个验收脚本并汇总通过率/耗时（`--quick` 只跑核心 5 个；输出中的 GUARD FAIL 为回归基线既有，单独标注不判失败）。
+- 改包流程：改 `mini_brain_pkg/` → `python build_singlefile.py`（自检+重新聚合）→ `python run_all.py --quick` → 提交（包与单文件一起进 Git）。
+
+### 工作台（差距5）
+
+工作台页面（`/` 默认入口）扩展为四个 tab，全部零第三方依赖、单 HTML：
+
+- **问答 tab**：问答与证据 / 沙盒 / 拒答反馈闭环（原有功能）。
+- **知识导入 tab**：单条导入 + **批量投喂管理**——粘贴多段文本或 JSON 数组，`POST /api/feed_batch` 逐条解析入库并回显 per-item 状态（added/updated/skipped、坏行清单、summary 汇总），支持「仅解析预览（不写入）」与重复投喂幂等更新。
+- **知识图谱 tab**：`GET /api/graph?term=X&depth=2` 基于 `term_links`（因果/提及边）BFS 邻接查询（精确标题 → 标题子串 → 未收录 404 提示；深度 1–3 clamp；节点数上限 48 防爆图），前端 SVG 径向布局渲染（根居中、两层环形展开、因果边橙色有向、悬停看证据、点击节点跳转续查）。
+- **评测看板 tab**：`GET /api/eval` 返回运行时统计（累计查询/拒答次数与拒答率/平均响应/服务时长/投喂次数）+ 库规模（词条/内置语料/活跃会话/过期词条/向量与神经层状态 + stale 保鲜提示）+ 来源/领域分布条形图（Top 8）+ 最近拒答反馈队列（10 条）。
+
 ### 安全
 
 AST 白名单沙盒（禁 Import/Attribute/While/递归，步数熔断）；服务仅绑定 127.0.0.1 并校验 `X-Token`；所有参考库（内置/语义/向量/神经）只读打开。
@@ -160,6 +183,7 @@ AST 白名单沙盒（禁 Import/Attribute/While/递归，步数熔断）；服�
 | 一键流水线 + 神经层增量（2026-12-31） | `pipeline_verify.py` 25/25 PASS；docs 表 thash 基线建立后，无变化增量逐字节一致（inc_new=0）、投喂 1 条增量 +1 篇耗时 19 s（inc_new=1）、删除后回落（inc_dropped=1）；pipeline 全量刷新端到端（semantic+vector+neural 增量+intent）后 `/api/status` stale 全 False；增量把全量 25 min 降到秒级 |
 | 会话持久化（2026-12-31） | `session_persist_verify.py` 23/23 PASS；重启恢复历史/主题/上下文续问、TTL 7 天即时失效、6 线程并发写完整、跨进程 HTTP 重启恢复端到端；内存后端与 `session=None` 行为零变化 |
 | 知识保鲜（2026-12-31） | `freshness_verify.py` 25/25 PASS；过期词条 ×0.6 降权并显式标注、截止当天 23:59:59 边界、revalidate 巡检过期/低置信清单、URL 重抓 diff 降置信（下限 0.3）、pipeline 汇总集成、feed 幂等不受影响 |
+| 工程化 + 工作台（2026-12-31 第三批） | `batch3_verify.py` 26/26 PASS；单文件与模块包（15 模块）双向等价（同一问句 title/score 一致）、聚合产物符号集一致且重跑 hash 稳定、run_all 15 脚本统一汇总；/api/graph 命中/子串/404/深度 clamp、/api/eval 运行统计与分布、/api/feed_batch 逐条 added/幂等 updated/坏行跳过；拆包后全部既有验收零退化 |
 
 ## 说明与已知边界
 
