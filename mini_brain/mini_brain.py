@@ -5496,6 +5496,25 @@ class ModelBridge:
             return r["vecs"]
         return None
 
+    def generate(self, system, user, max_tokens=None, timeout=None):
+        """本地对话生成（worker 懒加载对话模型，贪心解码确定性输出）。
+
+        返回 (text, model_name) 或 (None, 错误串)。CPU 小模型 256 token 约需 30-120 秒，
+        默认超时取 max(MB_LLM_TIMEOUT, 60)，超时会重启 worker（连带卸载已加载的对话模型）。
+        """
+        if not self.available() or not isinstance(user, str) or not user.strip():
+            return None, "模型桥不可用（MB_MODEL_ENABLE 未开启或 worker 故障）"
+        extra = {"user": user}
+        if isinstance(system, str) and system.strip():
+            extra["system"] = system
+        if max_tokens:
+            extra["max_tokens"] = int(max_tokens)
+        t = timeout if timeout is not None else max(self.req_timeout, 60.0)
+        r = self._request("generate", extra, timeout=t)
+        if r and r.get("ok") and isinstance(r.get("text"), str) and r["text"].strip():
+            return r["text"].strip(), r.get("model") or ""
+        return None, (r or {}).get("error") or "generate 无响应"
+
     def shutdown(self):
         """礼貌关闭 worker（干净退出，不计故障）。"""
         with self._lock:

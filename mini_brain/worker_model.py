@@ -6,8 +6,13 @@
     {"op":"ping",    "id":N}                      -> {"id":N,"ok":true,"loaded":bool,"model":...,"dim":N}
     {"op":"encode",  "id":N,"text":"..."}          -> {"id":N,"ok":true,"vec":[...] }
     {"op":"encode",  "id":N,"texts":["..."]}       -> {"id":N,"ok":true,"vecs":[[...]] }
+    {"op":"generate","id":N,"system":"...","user":"...","max_tokens":N}
+                                                  -> {"id":N,"ok":true,"text":"..." }
     {"op":"shutdown","id":N}                      -> {"id":N,"ok":true} 后退出（exit 0）
 - 启动：模型加载完成后向 stdout 打 {"event":"ready",...}；依赖缺失打 {"event":"fatal",...} 并 exit 2。
+- generate 的对话模型懒加载（首次 generate 请求才加载，纯编码场景不付加载成本）；
+  加载失败只对该请求返回 ok:false，不影响 encode 继续服务。
+- 生成确定性：do_sample=False（贪心解码），同一输入同一输出，便于 grounding 校验与测试。
 - 空闲退出：连续 MB_WORKER_IDLE_EXIT 秒（默认 600）无请求则干净退出，由桥在下次请求时重新拉起。
 - 与 build_neural_kb.py 使用同一模型（BAAI/bge-small-zh-v1.5）、同一 HF 缓存与同一编码方式
   （CLS 池化 + L2 归一化，maxlen 96），保证与 neural_kb 预编码向量同空间可比。
@@ -24,7 +29,49 @@ import time
 BASE = pathlib.Path(__file__).resolve().parent
 HF_CACHE = BASE / "data" / "cache" / "hf"
 DEFAULT_MODEL = "BAAI/bge-small-zh-v1.5"
+DEFAULT_CHAT_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 IDLE_EXIT = float(os.environ.get("MB_WORKER_IDLE_EXIT") or 600)
+MAX_NEW_TOKENS = int(os.environ.get("MB_LLM_MAX_NEW_TOKENS") or 256)
+
+_chat = {"tok": None, "model": None, "name": None, "err": None}
+
+
+def _load_chat_model(name):
+    """懒加载对话模型（与 _load_model 同 local_only 策略）。失败返回错误串，不抛出。"""
+    if _chat["model"] is not None:
+        return None
+    if _chat["err"] is not None:
+        return _chat["err"]  # 上次失败：不再重复加载同一坏模型
+    try:
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        local_only = os.environ.get("MB_NEURAL_LOCAL_ONLY") == "1"
+        if not local_only:
+            d = HF_CACHE / "hub" / ("models--" + name.replace("/", "--"))
+            if (d / "snapshots").exists() and any((d / "snapshots").iterdir()):
+                local_only = True
+        kw = {"local_files_only": True} if local_only else {}
+        tok = AutoTokenizer.from_pretrained(name, **kw)
+        mdl = AutoModelForCausalLM.from_pretrained(name, **kw)
+        mdl.eval()
+        _chat.update(tok=tok, model=mdl, name=name)
+        return None
+    except Exception as e:
+        _chat["err"] = "%s: %s" % (type(e).__name__, e)
+        return _chat["err"]
+
+
+def _generate(system, user, max_new_tokens):
+    """确定性生成（贪心解码）。仅收 system+user 两条消息。"""
+    import torch
+    msgs = [{"role": "system", "content": str(system or "")},
+            {"role": "user", "content": str(user or "")}]
+    tok, mdl = _chat["tok"], _chat["model"]
+    prompt = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+    inputs = tok(prompt, return_tensors="pt", truncation=True, max_length=2048)
+    with torch.no_grad():
+        out = mdl.generate(**inputs, max_new_tokens=int(max_new_tokens), do_sample=False)
+    text = tok.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+    return text.strip()
 
 
 def _emit(obj):
@@ -109,7 +156,23 @@ def main():
         op = req.get("op")
         try:
             if op == "ping":
-                _emit({"id": rid, "ok": True, "loaded": True, "model": model_name, "dim": dim})
+                _emit({"id": rid, "ok": True, "loaded": True, "model": model_name, "dim": dim,
+                       "chat_model": _chat["name"] or _chat["err"]})
+            elif op == "generate":
+                system, user = req.get("system"), req.get("user")
+                if not isinstance(user, str) or not user.strip():
+                    _emit({"id": rid, "ok": False, "error": "user required"})
+                    continue
+                chat_name = os.environ.get("MB_LLM_LOCAL_MODEL") or DEFAULT_CHAT_MODEL
+                err = _load_chat_model(chat_name)
+                if err:
+                    _emit({"id": rid, "ok": False, "error": "chat model load: " + err})
+                    continue
+                mnt = req.get("max_tokens") or MAX_NEW_TOKENS
+                if not isinstance(mnt, int) or not (16 <= mnt <= 1024):
+                    mnt = MAX_NEW_TOKENS
+                text = _generate(system if isinstance(system, str) else "", user, mnt)
+                _emit({"id": rid, "ok": True, "text": text, "model": _chat["name"]})
             elif op == "encode":
                 texts = req.get("texts")
                 if texts is None:

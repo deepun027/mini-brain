@@ -4,13 +4,18 @@
 
 设计约束（与核心零依赖一致）：
 - 本模块只用标准库（urllib）；不引入任何第三方包。
-- 外部 LLM 走 OpenAI 兼容的 /chat/completions 接口，由环境变量配置：
-    MB_LLM_BASE_URL   例如 https://api.deepseek.com/v1 或 http://127.0.0.1:8000/v1
-    MB_LLM_API_KEY    对应密钥（本地服务可为空但建议非空）
-    MB_LLM_MODEL      模型名，如 deepseek-chat / qwen2.5-0.5b-instruct
-    MB_LLM_TIMEOUT    超时秒数，默认 20
+- 生成后端由 MB_LLM_BACKEND 选择（默认 api）：
+    api   外部 LLM，OpenAI 兼容 /chat/completions 接口，环境变量配置：
+        MB_LLM_BASE_URL   例如 https://api.deepseek.com/v1 或 http://127.0.0.1:8000/v1
+        MB_LLM_API_KEY    对应密钥（本地服务可为空但建议非空）
+        MB_LLM_MODEL      模型名，如 deepseek-chat / qwen2.5-0.5b-instruct
+    local 本地模型，经模型桥（model_bridge worker 子进程）调用 transformers 生成：
+        MB_LLM_LOCAL_MODEL     对话模型名（worker 侧读取，默认 Qwen/Qwen2.5-0.5B-Instruct）
+        MB_LLM_MAX_NEW_TOKENS  最大新生成 token 数（默认 256）
+        前提：MB_MODEL_ENABLE=1 且运行时解释器可用（模型只住在 worker 子进程里）。
+    MB_LLM_TIMEOUT    超时秒数，api 默认 20，local 默认 120（CPU 生成慢）
 - 未配置、调用失败或生成内容未通过 grounding 校验时，自动降级为「抽取式作答」（直接复用词条原文）。
-- 拒答（库中未收录）不会交给 LLM 自由发挥，避免幻觉。
+- 拒答（库中未收录）不会交给 LLM 自由发挥，避免幻觉——两种后端同一红线。
 """
 import json
 import os
@@ -64,11 +69,16 @@ def _canon_units(text):
 
 def config():
     """读取 LLM 配置（每次调用现读环境变量，便于运行中切换/测试）。"""
+    backend = (os.environ.get("MB_LLM_BACKEND") or "api").strip().lower()
+    if backend not in ("api", "local"):
+        backend = "api"
+    default_timeout = 120.0 if backend == "local" else 20.0  # CPU 生成慢，local 默认放宽
     try:
-        timeout = float(os.environ.get("MB_LLM_TIMEOUT") or "20")
+        timeout = float(os.environ.get("MB_LLM_TIMEOUT") or default_timeout)
     except ValueError:
-        timeout = 20.0  # 环境变量配错不能让 /api/ask_llm 整个无响应
+        timeout = default_timeout  # 环境变量配错不能让 /api/ask_llm 整个无响应
     return {
+        "backend": backend,
         "base_url": (os.environ.get("MB_LLM_BASE_URL") or "").strip().rstrip("/"),
         "api_key": (os.environ.get("MB_LLM_API_KEY") or "").strip(),
         "model": (os.environ.get("MB_LLM_MODEL") or "deepseek-chat").strip(),
@@ -126,9 +136,28 @@ def _post_json(url, payload, headers, timeout):
     return json.loads(raw.decode("utf-8"))
 
 
+def _call_local(system_prompt, user_prompt, cfg):
+    """本地后端：经模型桥调用 worker 内的对话模型。返回 (text, None) 或 (None, 错误串)。
+
+    延迟 import mini_brain：单文件聚合里 get_bridge 就在那里；包形态下同理可用。
+    拒答查询不会走到这里（answer_with_llm 前置拦截），模型只见过检索层给出的证据。
+    """
+    try:
+        import mini_brain as mb
+        br = mb.get_bridge()
+    except Exception as e:  # noqa: BLE001 - 桥不可用统一降级
+        return None, "模型桥加载失败: %s: %s" % (type(e).__name__, e)
+    if not br.available():
+        return None, "模型桥不可用（MB_MODEL_ENABLE 未开启或 worker 连续故障）"
+    return br.generate(system_prompt, user_prompt, timeout=cfg.get("timeout"))
+
+
 def call_llm(system_prompt, user_prompt, cfg=None):
-    """调用 OpenAI 兼容 /chat/completions；成功返回 (text, None)，失败返回 (None, 错误串)。"""
+    """按 backend 分发生成：local 走模型桥，api 走 OpenAI 兼容接口。
+    成功返回 (text, None)，失败返回 (None, 错误串)。"""
     cfg = cfg or config()
+    if cfg["backend"] == "local":
+        return _call_local(system_prompt, user_prompt, cfg)
     if not cfg["base_url"]:
         return None, "未配置 MB_LLM_BASE_URL"
     url = cfg["base_url"] + "/chat/completions"
@@ -184,6 +213,7 @@ def answer_with_llm(query, res, cfg=None):
         "semantic": res.get("semantic"),
         "evidence": res.get("evidence"),
         "plan": res.get("plan"),
+        "backend": cfg["backend"],
     }
     if not res.get("ok"):
         base.update({"answer": "", "generator": "none", "grounded": True,
@@ -191,14 +221,16 @@ def answer_with_llm(query, res, cfg=None):
                      "suggest": res.get("suggest", "")})
         return base
     evidence_text = str(res.get("reply") or "")
-    if not cfg["base_url"]:
+    if cfg["backend"] != "local" and not cfg["base_url"]:
         base.update({"answer": extractive_compose(res), "generator": "extractive", "grounded": True,
                      "note": "未配置 MB_LLM_BASE_URL，使用抽取式作答"})
         return base
     text, err = call_llm(SYSTEM_PROMPT, build_prompt(query, evidence_text), cfg)
     if text is None:
+        note = ("本地模型不可用（%s），降级为抽取式" if cfg["backend"] == "local"
+                else "LLM 调用失败（%s），降级为抽取式") % err
         base.update({"answer": extractive_compose(res), "generator": "extractive", "grounded": True,
-                     "note": "LLM 调用失败（%s），降级为抽取式" % err})
+                     "note": note})
         return base
     chk = grounding_check(text, evidence_text)
     if not chk["grounded"]:

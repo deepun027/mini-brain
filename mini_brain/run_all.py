@@ -41,6 +41,7 @@ FULL = CORE + [
     "round2_verify.py",
     "model_worker_verify.py",
     "neural_online_verify.py",
+    "llm_local_verify.py",
 ]
 
 
