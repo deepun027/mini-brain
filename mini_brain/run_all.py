@@ -40,6 +40,7 @@ FULL = CORE + [
     "scan_fix_verify.py",
     "round2_verify.py",
     "model_worker_verify.py",
+    "neural_online_verify.py",
 ]
 
 

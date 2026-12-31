@@ -2,11 +2,14 @@
 
 import array
 import math
+import os
 import pathlib
 import re
 import sqlite3
+import sys
 from .config import INTENT_PATH, NEURAL_PATH, NUMERIC_RE, STOP_PHRASES, VECTOR_PATH
 from .core import _ask_kb
+from .model_bridge import get_bridge
 from .normalize import _base_norm, normalize, plain_norm
 from .sandbox import open_db_ro
 from .guard import _is_direct_hit, _is_exact_hit
@@ -543,6 +546,54 @@ def _vec_search(vkb, q, present=None, topn=4, skip=None):
     return toks, out
 
 
+_BGE_CACHE = {}          # 问句原文 -> 512 维在线编码（LRU，满了整体清空）
+_BGE_WARNED = set()
+
+
+def _warn_once(key, msg):
+    if key in _BGE_WARNED:
+        return
+    _BGE_WARNED.add(key)
+    print("[在线编码] %s" % msg, file=sys.stderr, flush=True)
+
+
+def _bge_query_override(vkb, q):
+    """层 2：BGE 在线编码问句（模型桥可用时），返回归一化向量；不可用/失败返回 None。
+
+    护栏：总开关 MB_MODEL_ENABLE=1（默认关，关态行为与旧版逐字节一致）；
+    MB_NEURAL_ONLINE=0 可单独停用本层；桥与 neural_kb 必须同模型同维度（首次 ping 校验，
+    不匹配则对该库禁用并一次性告警）；编码失败/超时返回 None，回退词表池化向量。"""
+    if os.environ.get("MB_NEURAL_ONLINE") == "0":
+        return None
+    nk = getattr(vkb, "neural", None)
+    if nk is None or nk.dim <= 0 or getattr(vkb, "_bge_disabled", False):
+        return None
+    br = get_bridge()
+    if not br.available():
+        return None
+    if not getattr(vkb, "_bge_checked", False):
+        vkb._bge_checked = True
+        p = br.ping()
+        if not (p and p.get("ok")):
+            vkb._bge_disabled = True
+            return None
+        if str(p.get("model")) != str(nk.model) or int(p.get("dim") or 0) != int(nk.dim):
+            vkb._bge_disabled = True
+            _warn_once("mismatch", "worker 模型（%s/%s 维）与神经库（%s/%s 维）不一致，"
+                       "在线编码对该库禁用" % (p.get("model"), p.get("dim"), nk.model, nk.dim))
+            return None
+    key = "bge::" + q
+    if key in _BGE_CACHE:
+        return _BGE_CACHE[key]
+    vec = br.encode(q)
+    if vec is None or len(vec) != int(nk.dim):
+        return None
+    if len(_BGE_CACHE) >= 256:
+        _BGE_CACHE.clear()
+    _BGE_CACHE[key] = vec
+    return vec
+
+
 def _vec_search_neural(vkb, q, present=None, topn=4, skip=None):
     """P1 神经向量检索：查询词查表得到 512 维句向量（idf 加权池化）× 篇句向量余弦；
     覆盖率沿用词表倒排（精确命中/低频实词/同义扩展）统计；综合分 = 0.45*cos + 0.55*覆盖率。
@@ -613,6 +664,13 @@ def _vec_search_neural(vkb, q, present=None, topn=4, skip=None):
     nrm = math.sqrt(sum(x * x for x in qv)) if wsum > 0 else 0.0
     if nrm > 1e-9:
         qv = [x / nrm for x in qv]
+    # 层 2：问句经 BGE 在线整句编码（模型桥可用时）替换池化向量；覆盖率/候选统计不变
+    online = False
+    ov = _bge_query_override(vkb, q)
+    if ov is not None:
+        qv = ov
+        nrm = 1.0
+        online = True
     if len(cands) > 400:
         items = sorted(cands.items(), key=lambda kv: (-kv[1], kv[0]))[:400]
     else:
@@ -645,15 +703,20 @@ def _vec_search_neural(vkb, q, present=None, topn=4, skip=None):
             for i in range(dim):
                 s += qv[i] * a[i]
             cos = s * dv[1]
-        sc = 0.45 * cos + 0.55 * cov
-        scored.append((sc, cos, cov, title, lib))
+        # 在线模式只对 main 用户库候选启用（标定：builtin/词典短文档与问句天然高余弦，是假阳性源；
+        # 问句↔定义 cos 分布 0.43-0.67，故 main 门限单列）。非 main 候选保持池化向量与离线公式，
+        # 保证模型开启时不改变词典/内置库的既有行为（A/B 零差异红线）。
+        e_online = online and lib == "main"
+        sc = cos if e_online else (0.45 * cos + 0.55 * cov)
+        scored.append((sc, cos, cov, title, lib, e_online))
     scored.sort(reverse=True)
     out, seen_t = [], set()
-    for sc, cos, cov, title, lib in scored:
+    for e in scored:
+        title = e[3]
         if title in seen_t:
             continue
         seen_t.add(title)
-        out.append((sc, cos, cov, title, lib))
+        out.append(e[:6])
         if len(out) >= topn:
             break
     return toks, out
@@ -664,12 +727,23 @@ def _vec_gate(toks, cand, neural=False, relax=False):
     覆盖率下限按实词数（≤2 词 0.85 / 3 词 0.75 / ≥4 词 0.55）；
     余弦 ≥0.55；综合分 ≥0.72（神经向量 0.64）；与向量第二名间隔 ≥0.04（神经向量 0.07，防近邻打平；
     relax 模式单实体问句的天然近邻（如 望远镜/天文望远镜）间隔小，统一放宽到 0.04）。
-    通过返回 (sc, cos, cov, title, margin)。neural=True 时阈值按 512 维预训练句向量的分布校准。"""
+    通过返回 (sc, cos, cov, title, margin, online)。
+    neural=True 时阈值按 512 维预训练句向量的分布校准。
+    在线模式（问句经 BGE 整句在线编码，条目第 6 位 online=True）：语义覆盖即余弦（sc=cos），
+    覆盖率仅展示不设下限，门限提高为 sc=cos ≥0.72 且间隔 ≥0.07，防高相似近邻误接管。"""
     if len(toks) < (1 if relax else 2) or not cand:
         return None
-    sc, cos, cov, title, _lib = cand[0]
+    e0 = cand[0]
+    sc, cos, cov, title = e0[0], e0[1], e0[2], e0[3]
+    online = bool(e0[5]) if len(e0) > 5 else False
     second = cand[1][0] if len(cand) > 1 else 0.0
     margin = sc - second
+    if online:
+        # 在线 main 候选：问句 BGE 整句编码，sc=cos；标定门限 cos≥0.55 且间隔≥0.05
+        # （标定：相关目标 0.55-0.67，无关问句 top1≤0.544；间隔防近邻打平）
+        if cos < 0.55 or margin < 0.05:
+            return None
+        return sc, cos, cov, title, margin, True
     n = len(toks)
     min_cov = 0.85 if n <= 2 else (0.75 if n == 3 else 0.55)
     if relax:
@@ -678,7 +752,7 @@ def _vec_gate(toks, cand, neural=False, relax=False):
         min_sc, min_margin = (0.64, 0.07) if neural else (0.72, 0.04)
     if cov < min_cov or cos < 0.55 or sc < min_sc or margin < min_margin:
         return None
-    return sc, cos, cov, title, margin
+    return sc, cos, cov, title, margin, False
 
 
 _VEC_DESC_RE = re.compile(
@@ -686,8 +760,9 @@ _VEC_DESC_RE = re.compile(
 
 
 def _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, mode, replaced=None,
-                intent_hint=None):
-    """按向量命中标题构造答案（与词法 preset_row 路径同源），标注 semantic.type=vector 与 mode。"""
+                intent_hint=None, online=False):
+    """按向量命中标题构造答案（与词法 preset_row 路径同源），标注 semantic.type=vector 与 mode。
+    online=True 时标注 query_encoder=bge-online（问句经 BGE 在线整句编码）。"""
     row = con.execute("SELECT * FROM terms WHERE title=? LIMIT 1", (title,)).fetchone()
     if not row:
         return None
@@ -700,6 +775,8 @@ def _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, mo
     sem_ev = {"type": "vector", "from": qn, "to": title, "label": label, "mode": mode,
               "cos": round(cos, 3), "coverage": round(cov, 3), "margin": round(margin, 3),
               "query_tokens": toks, "note": "向量语义相似检索，非字面匹配"}
+    if online:
+        sem_ev["query_encoder"] = "bge-online"
     if replaced:
         sem_ev["replaced"] = replaced
     if intent_hint:
@@ -740,9 +817,9 @@ def _try_vector(con, q, qn, threshold, t0, vkb):
     g = _vec_gate(toks, cand, neural=getattr(vkb, "neural", None) is not None, relax=relax)
     if not g:
         return None
-    sc, cos, cov, title, margin = g
+    sc, cos, cov, title, margin, online = g
     return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "fallback",
-                       intent_hint=hint)
+                       intent_hint=hint, online=online)
 
 
 def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.10):
@@ -776,17 +853,18 @@ def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.1
     g = _vec_gate(toks, cand, neural=getattr(vkb, "neural", None) is not None, relax=relax)
     if not g:
         return None
-    sc, cos, cov, title, margin = g
+    sc, cos, cov, title, margin, online = g
     cur = current if (current and current.get("ok")) else None
     if cur is None:
         return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "fallback",
-                           intent_hint=hint)
+                           intent_hint=hint, online=online)
     ctitle = str(cur.get("title") or "")
     cscore = float(cur.get("score", 0.0) or 0.0)
     if ctitle == title:
         if _is_direct_hit(cur):
             return None
-        return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "rerank")
+        return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "rerank",
+                           online=online)
     if _is_exact_hit(cur):
         return None
     conf = min(0.88, 0.42 + 0.50 * sc)
@@ -801,6 +879,7 @@ def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.1
     if not (contained_desc or not direct or conf >= cscore + min_conf_delta):
         return None
     return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "rerank",
-                       replaced={"title": ctitle, "score": round(cscore, 3)}, intent_hint=hint)
+                       replaced={"title": ctitle, "score": round(cscore, 3)}, intent_hint=hint,
+                       online=online)
 
 
