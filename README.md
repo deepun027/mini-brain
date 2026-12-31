@@ -23,7 +23,9 @@ mini_brain/
   build_builtin_kb.py    # 构建内置知识库 data/builtin_kb.sqlite3（需 Z-Hive 运行时）
   build_semantic_kb.py   # 构建语义泛化层 data/semantic_kb.sqlite3（纯标准库）
   build_vector_kb.py     # 构建向量语义层 data/vector_kb.sqlite3（构建期需 numpy/scipy）
-  build_neural_kb.py     # 构建神经向量层 data/neural_kb.sqlite3（构建期需 torch/transformers）
+  build_neural_kb.py     # 构建神经向量层 data/neural_kb.sqlite3（构建期需 torch/transformers；支持 --incremental）
+  build_intent_kb.py     # 构建意图 exemplar 库 data/intent_kb.sqlite3（问式词表 + 模板均值池化）
+  pipeline.py            # 一键知识流水线：投喂 → 语义层 → 向量层 → 神经层（增量）→ 汇总/保鲜提示
   llm_bridge.py          # LLM 生成桥接：MiniBrain 做检索/拒答/证据，LLM 只组织语言（纯标准库）
   causal_seeds.json      # 人工校订的跨词条因果边（附原文证据句，重建不丢）
   feed_docs.py           # 把研习资料抽成结构化词条
@@ -41,6 +43,8 @@ mini_brain/
     vector_rerank_verify.py        # 向量全量重排/纠错验收 40 项
     multiturn_verify.py            # 多轮会话上下文验收 48 项
     p0p1p2_verify.py               # 多步规划 + 神经向量 + LLM 桥接验收 55 项
+    intent_verify.py               # 意图近邻分类验收 36 项
+    pipeline_verify.py             # 一键流水线 + 神经层增量验收
     web_feed_exp.py                # 联网搜索 → 结构化投喂 → 95 问前后对比
     各层配套 *_report.md / p0_facts_compare.md / p1_causal.md / p2_multihop.md 等
 ```
@@ -62,6 +66,10 @@ python mini_brain.py --db data/your.sqlite3 --selftest   # 隔离库测试（不
 python build_semantic_kb.py --force             # 重建语义层（首次联网下载 Unihan 并缓存）
 python build_vector_kb.py                       # 重建向量层（约 26 s）
 python build_neural_kb.py --force               # 重建神经向量层（约 25 min CPU）
+python build_neural_kb.py --incremental         # 神经层增量重建（只编码正文变化的篇目与新词条，秒级）
+python build_intent_kb.py                       # 重建意图 exemplar 库（需神经库；约 11 s）
+python pipeline.py --feed-file 知识.txt          # 一键流水线：投喂 → 语义/向量/神经（增量）→ 汇总
+python mini_brain.py --neural --intent "圆规是干嘛用的"   # 意图分类调试：输出近邻意图与分数
 ```
 
 服务端接口：`POST /api/ask`（可选 `session`）、`GET /api/session`、`POST /api/session/reset`、`POST /api/ask_llm`、`GET /api/tool/schema`、`GET /api/status`；均需 `X-Token`，仅绑定 127.0.0.1。
@@ -108,6 +116,14 @@ python build_neural_kb.py --force               # 重建神经向量层（约 25
 
 MiniBrain 做检索/拒答/证据，LLM 只组织语言。`TOOL_SCHEMA` 提供 OpenAI function-calling 工具 `mini_brain_ask(query, session?)`；拒答时不调用 LLM；未配置/调用失败自动抽取式降级；配置 `MB_LLM_BASE_URL / MB_LLM_API_KEY / MB_LLM_MODEL / MB_LLM_TIMEOUT` 后走 OpenAI 兼容 `/chat/completions`，输出经 `grounding_check`（答案中数字与引号内专名必须出现在证据中）校验，不通过则回退抽取式并保留 `llm_rejected / grounding.unsupported_*`。回复 `generator=llm|extractive|extractive(fallback)|none`。
 
+### P3 · 意图近邻分类（`data/intent_kb.sqlite3`，约 1.6 MB，只读，随 `--neural` 自动挂载）
+
+意图信号主要在问式虚词里（什么/为什么/是谁/怎么回事…），而这些词被向量层停用词过滤、不在 neural_kb 词表——因此意图库自带 `framevocab` 问式词向量表（构建期用 bge 编码约 300 个问式词/功能字/`<NUM>`）。构建：`build_intent_kb.py` 为六类意图（释义/用途/事实/因果/比较/计算）各准备问句模板，按中性实体池展开后**逐模板均值池化**（消掉实体语义、只留问式信号），切词用与运行期一致的 `_intent_fmm`（不过滤问式词、数字归并为 `<NUM>`）。运行期 `IntentKB.classify` 查表点积近邻（约 11 ms/问），阈值 `min_cos=0.50 / min_margin=0.05`；**正则优先、近邻补位**：只在正则没覆盖或误判时按高置信间隔放行，具体三处——①描述式问句里「标题包含」纠错的 desc 判定；②被「为什么/比较」正则误拦的口语化释义/用途问句放行向量重排；③内置语料「残余冲突」护栏的「实体 + 纯问式残余」安全放行（残余含任何真实词表内容词则保持拦截，防伪造专名）。意图放行同时跳过问式词的覆盖率统计并放宽单实词门（`_vec_gate(relax=True)`）。31 个分类问句 31/31 正确；6 个旧链路拒答的口语化用途问法（冰箱是用来做什么的/火箭是干什么用的…）全部命中内置库；伪造专名负例与多步规划/计算/因果路由零变化。
+
+### 一键知识流水线（`pipeline.py`）
+
+`python pipeline.py --feed-file 知识.txt` 一条命令完成：投喂（幂等）→ 语义层重建 → 向量层重建 → 神经层**增量**重建 → 意图库同步 → 汇总（各库词条数/大小/mtime + 主库比参考库新时的 stale 提示，`/api/status` 同步暴露 `stale`）。神经层增量：`docs` 表存正文 md5（`thash`），`--incremental` 只重编码正文变化的篇目与新词条（词义不随语料变化，旧词向量直接沿用），投喂少量词条时从全量 25 min 降到秒级；旧库缺 `thash` 列时自动退回全量建立基线。
+
 ### 安全
 
 AST 白名单沙盒（禁 Import/Attribute/While/递归，步数熔断）；服务仅绑定 127.0.0.1 并校验 `X-Token`；所有参考库（内置/语义/向量/神经）只读打开。
@@ -127,6 +143,8 @@ AST 白名单沙盒（禁 Import/Attribute/While/递归，步数熔断）；服�
 | 向量全量重排/纠错 | `vector_rerank_verify.py` 40/40 PASS；描述句纠错 6/6；词典库完形 Top-1 88→95；133 条完整链路旧版 vs 新版 0 差异 |
 | 多轮会话上下文 | `multiturn_verify.py` 48/48 PASS；`session=None` 单轮逐字段不变 |
 | P0+P1+P2 最小验证 | `p0p1p2_verify.py` 55/55 PASS（规划 21 / 神经向量 19 / LLM 桥接 15）；`--neural` 词典库描述式 9/9、完形 95→96、单问约 83 ms；P0 多步规划与不误拆负例全过；P2 mock LLM 忠实回答通过 grounding、幻觉被拦截、拒答不调用 LLM |
+| 意图近邻分类（2026-12-31） | `intent_verify.py` 36/36 PASS；31 个分类问句 31/31（cos 0.79–1.0，噪声全回退正则）；口语化用途问法 6/6 命中内置库（旧链路拒答）；伪造专名负例/计算/因果/多步规划路由零变化；单次分类约 11 ms；意图层启用下 `p0p1p2_verify.py` 仍 55/55 |
+| 一键流水线 + 神经层增量（2026-12-31） | `pipeline_verify.py` 25/25 PASS；docs 表 thash 基线建立后，无变化增量逐字节一致（inc_new=0）、投喂 1 条增量 +1 篇耗时 19 s（inc_new=1）、删除后回落（inc_dropped=1）；pipeline 全量刷新端到端（semantic+vector+neural 增量+intent）后 `/api/status` stale 全 False；增量把全量 25 min 降到秒级 |
 
 ## 说明与已知边界
 
@@ -136,5 +154,7 @@ AST 白名单沙盒（禁 Import/Attribute/While/递归，步数熔断）；服�
 - 词典域（中文维基词典 / HiveLexicon，如 5398 词典库）只做字词检索：保留 facts 抽取，**不建因果边与提及图、不做 compare/因果/多跳**；单字查询用 SQL `LIKE` 预筛 + 精确复核。
 - 多轮会话只存进程内存（重启即清空），主题只追踪最近一个词条实体；`compare` 仍只在主库域生效。
 - P0 多步规划只做保守触发；部分命中时未命中子步显式提示、不编造。P2 grounding 是轻量校验（数字 + 引号专名），不是完整事实核验/蕴含判定。
+- 意图层同样不入 Git（`data/intent_kb.sqlite3`），重建见 `build_intent_kb.py`（构建期需 torch 编码问式词表，自动切运行时；运行期纯查表）；随 `--neural` 自动挂载，`--no-intent` 可关闭。正则永远优先：意图近邻只在正则没覆盖/误判时按阈值补位，放行内置残余的判定要求残余为纯问式词，含真实内容词一律拦截（防伪造专名）。
+- 投喂新词条后参考库会过期：`/api/status` 的 `stale` 字段标记主库比向量/神经库新的情况；用 `pipeline.py` 一条命令刷新全部参考库（神经层增量，秒级）。换模型或首次建立 thash 基线时用 `--neural-full`（或 `build_neural_kb.py --force`）。
 - 已知边界：「陆地上最大的动物」PPMI 与神经向量层均未纠对（答犀牛）；「会变色的爬行动物」候选打平被拒、未命中变色龙；跨实体数值比较暂不覆盖内置百科实体。
 - 内置库由本地 Z-Hive 资产只读抽取生成，运行时不需要 Z-Hive/torch；torch 小模型权重不移植（意图分流/计算由规则路由 + `try_calc` 替代）。

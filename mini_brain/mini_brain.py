@@ -43,6 +43,7 @@ BUILTIN_PATH = DATA / "builtin_kb.sqlite3"
 SEMANTIC_PATH = DATA / "semantic_kb.sqlite3"
 VECTOR_PATH = DATA / "vector_kb.sqlite3"
 NEURAL_PATH = DATA / "neural_kb.sqlite3"
+INTENT_PATH = DATA / "intent_kb.sqlite3"
 TOKEN_PATH = DATA / "token.txt"
 CAUSAL_SEED_PATH = BASE / "causal_seeds.json"
 ACCEPT_SCORE = 0.42
@@ -2605,6 +2606,8 @@ def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, 
     → 向量全量重排/纠错 → 内置只读知识库回退。对外入口为 ask(..., session=...)。"""
     t0 = time.perf_counter()
     q = str(query or "").strip()
+    # 意图近邻提示（可选层，正则优先）：仅在意图库挂载且启用神经向量时非 None
+    hint = _intent_hint(q, vector)
     calc = try_calc(q)
     if calc is not None:
         calc["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -2619,7 +2622,7 @@ def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, 
     # 语义前置：问句不是当前库标题、但能精确对上语料同义/拼音纠错时，直接给纠正结果，
     # 避免先做全表精排（4 万条词典库的 OOV 查询会因此快很多），也避免被偶然的子串标题抢答。
     pre = _try_semantic(con, q, qn, threshold, t0, semantic, allow_ops=False, full_scan=False,
-                        allow_related=False)
+                        allow_related=False, intent_hint=hint)
     if pre is not None:
         return pre
     res = _ask_kb(con, q, qn, threshold, t0, allow_ops=True, full_scan=True)
@@ -2627,7 +2630,7 @@ def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, 
         return res
     # 主库只靠标题包含/正文间接命中时：共现近邻仅在主库无答案时兜底（同义/拼音前置已试过）
     sres = _try_semantic(con, q, qn, threshold, t0, semantic, allow_ops=True, full_scan=True,
-                         allow_grounded=False, allow_related=not res.get("ok"))
+                         allow_grounded=False, allow_related=not res.get("ok"), intent_hint=hint)
     if sres is not None:
         return sres
     # 向量全量重排/纠错：词法已给出候选（含标题包含式弱命中/描述句内标题误命中）时，
@@ -2654,7 +2657,13 @@ def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, 
         bdom = str(r.get("domain") or "")
         matched = " ".join(r.get("evidence", {}).get("matched_by", []))
         if _builtin_residue_conflict(qn, r):
-            return False
+            # 意图放行补位：高置信释义/用途问法且残余只含问式词时，视为「实体 + 问式」安全问句。
+            # 残余判定用 plain_norm（不做同音折叠，避免 工作→工做 之类的改写干扰切词）
+            if not (_hint_allows_desc(hint)
+                    and _hint_residue_safe(plain_norm(q), str(r.get("title") or ""), vector)):
+                return False
+            r.setdefault("evidence", {}).setdefault("matched_by", []).append(
+                _hint_label(hint) + ": 残余安全放行内置语料")
         # 内置百科/成语/诗词/典籍/教程只用于释义类问法：事实追问（谁发明/哪一年/为什么…）
         # 未明确问定义时不拿百科定义硬答；向量语义结果即使带着 preset 的「标题精确匹配」理由，
         # 也不得绕过该门控（它不是用户问句直接点名的标题）
@@ -2662,7 +2671,11 @@ def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, 
         if (_BUILTIN_CORPUS_RE.search(bdom) and _FACT_ASK_RE.search(q)
                 and not _DEF_ASK_RE.search(q)
                 and (is_vector or "标题精确匹配" not in matched)):
-            return False
+            # 意图近邻补位：正则把口语化释义/用途问法误判为事实追问时，按高置信近邻放行
+            if not _hint_allows_desc(hint) or float(hint.get("margin") or 0.0) < 0.12:
+                return False
+            r.setdefault("evidence", {}).setdefault("matched_by", []).append(
+                _hint_label(hint) + ": 释义/用途问法放行内置语料")
         return True
 
     def _as_builtin(r):
@@ -2674,7 +2687,7 @@ def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, 
     b_ok = _builtin_pass(bres)
     # 内置库的语义泛化：精确同义/拼音纠错可优先于非精确的内置词法结果；共现近邻仅在内置库无可用答案时兜底
     bsem = _try_semantic(builtin, q, qn, threshold, t0, semantic, allow_ops=False, full_scan=False,
-                         allow_related=not b_ok)
+                         allow_related=not b_ok, intent_hint=hint)
     if bsem is not None:
         bsem_type = (bsem.get("semantic") or {}).get("type", "")
         exact_builtin = b_ok and "标题精确匹配" in " ".join(
@@ -3173,10 +3186,11 @@ def _sem_related_candidates(sem, con, qn, limit=3):
 
 
 def _try_semantic(con, q, qn, threshold, t0, sem, allow_ops=True, full_scan=True,
-                  allow_grounded=True, allow_related=True):
+                  allow_grounded=True, allow_related=True, intent_hint=None):
     """语义泛化回退：语料同义/别称 → 拼音同音/近音纠错 → 共现语义近邻。命中返回带标注的结果，否则 None。
 
     纠错命中标题时直接按该标题词条构造答案（preset_row），不再走召回与比较/因果/多跳。
+    intent_hint（可选）：意图近邻提示，仅在高置信判定为释义/用途问法时放行被事实正则误拦的内置语料。
     """
     if sem is None:
         return None
@@ -3203,8 +3217,15 @@ def _try_semantic(con, q, qn, threshold, t0, sem, allow_ops=True, full_scan=True
             return None
         res = _ask_kb(con, title, normalize(title), threshold, t0, allow_ops=False, full_scan=False,
                       preset_row=dict(row))
-        if not res.get("ok") or res.get("title") != title or _builtin_blocked(res):
+        if not res.get("ok") or res.get("title") != title:
             return None
+        if _builtin_blocked(res):
+            # 意图近邻补位：高置信释义/用途问法被事实正则误拦时放行（附标注，可观测）
+            if not intent_hint or float(intent_hint.get("margin") or 0.0) < 0.12 \
+                    or intent_hint.get("intent") not in ("definition", "usage"):
+                return None
+            res.setdefault("evidence", {}).setdefault("matched_by", []).append(
+                _hint_label(intent_hint) + ": 释义/用途问法放行内置语料")
         return res
 
     # 问句本身就是当前库的词条标题：直接由词法精确命中回答，不做同义/拼音改写
@@ -3343,13 +3364,20 @@ class VectorKB:
         self._trie = {}
         self._titles = {}
         self.neural = None
+        self.intent = None
 
     def enable_neural(self, path=None):
-        """挂载神经向量层（P1）：启用后 `_vec_search` 改用预训练句向量打分，词表/倒排/覆盖率仍复用本库。"""
+        """挂载神经向量层（P1）：启用后 `_vec_search` 改用预训练句向量打分，词表/倒排/覆盖率仍复用本库。
+        意图 exemplar 库（若存在）随之自动挂载：近邻分类复用本库切词 trie 与神经词表，需 --no-intent 显式关闭。"""
         p = pathlib.Path(path) if path else NEURAL_PATH
         if not p.exists():
             return False
         self.neural = NeuralKB(p)
+        if INTENT_PATH.exists():
+            try:
+                self.intent = IntentKB(INTENT_PATH)
+            except Exception:
+                self.intent = None
         return True
 
     def _ensure(self):
@@ -3440,18 +3468,250 @@ class NeuralKB:
             pass
 
 
-def _vec_search(vkb, q, present=None, topn=4):
+class IntentKB:
+    """data/intent_kb.sqlite3 只读封装：意图 exemplar 近邻分类（意图分流模型化，正则优先、近邻补位）。
+
+    意图信号主要在问式虚词里（什么/为什么/是谁/怎么回事…），而这些词被向量层停用词过滤、
+    不在 neural_kb 词表中——因此意图库自带 framevocab 表（构建期用 bge 编码的问式词/功能字/<NUM>），
+    运行期查表优先级：framevocab → neural_kb 词表。切词用 _intent_fmm（不过滤虚词、数字归并为 <NUM>），
+    exemplar 与查询向量同规则池化（均值 + 归一化），运行期纯查表点积，不需要 torch。
+    classify 返回 None 时调用方一律回退正则路由。"""
+
+    def __init__(self, path):
+        self.path = pathlib.Path(path)
+        self.con = open_db_ro(path)
+        meta = dict(self.con.execute("SELECT k, v FROM meta").fetchall())
+        self.dim = int(meta.get("dim") or 0)
+        self.model = meta.get("model", "")
+        self.min_cos = float(meta.get("min_cos") or 0.50)
+        self.min_margin = float(meta.get("min_margin") or 0.05)
+        self.n_exemplars = int(meta.get("exemplars") or 0)
+        self._ex = None
+        self._frame = None
+
+    def _exemplars(self):
+        if self._ex is None:
+            out = {}
+            for intent, blob in self.con.execute("SELECT intent, vec FROM exemplars"):
+                a = array.array("f")
+                a.frombytes(blob)
+                out.setdefault(intent, []).append(a)
+            self._ex = out
+        return self._ex
+
+    def _framevocab(self):
+        if self._frame is None:
+            d = {}
+            for term, blob in self.con.execute("SELECT term, vec FROM framevocab"):
+                a = array.array("f")
+                a.frombytes(blob)
+                d[term] = a
+            self._frame = d
+        return self._frame
+
+    def skip_set(self):
+        """意图放行时的跳词集：问式词 + 向量层停用词——这些词不参与向量覆盖率/候选统计，
+        使「X 是干什么用的」这类问句的内容覆盖率只由实体词决定。仅在 _hint_allows_desc 时使用。"""
+        s = getattr(self, "_skip", None)
+        if s is None:
+            s = frozenset(self._framevocab()) | _VEC_STOP
+            self._skip = s
+        return s
+
+    def classify(self, q, vkb):
+        """近邻分类：返回 {"intent","score","margin","scores"}；无向量基建 / 无有效向量 /
+        低于 min_cos 或 min_margin 时返回 None（调用方回退正则路由）。"""
+        if vkb is None or getattr(vkb, "neural", None) is None or self.dim <= 0:
+            return None
+        ex = self._exemplars()
+        if not ex:
+            return None
+        frame = self._framevocab()
+        tokv = vkb.neural.tokens()
+        dim = self.dim
+        toks, seen = [], set()
+        for t in _intent_fmm(str(q or ""), frame, tokv):
+            if t not in seen:
+                seen.add(t)
+                toks.append(t)
+        if not toks:
+            return None
+        qv = [0.0] * dim
+        n_hit = 0
+        for t in toks:
+            a = frame.get(t)
+            if a is None:
+                nt = tokv.get(t)
+                if nt is None or nt[2] is None:
+                    continue
+                a = array.array("b")
+                a.frombytes(nt[2])
+                s = float(nt[3])
+                vec = [s * x for x in a]
+            else:
+                vec = list(a)
+            n_hit += 1
+            for i in range(dim):
+                qv[i] += vec[i]
+        n = math.sqrt(sum(x * x for x in qv))
+        if n <= 1e-9 or n_hit == 0:
+            return None
+        qv = [x / n for x in qv]
+        best = {}
+        for intent, vecs in ex.items():
+            m = -1.0
+            for a in vecs:
+                c = 0.0
+                for i in range(dim):
+                    c += qv[i] * a[i]
+                if c > m:
+                    m = c
+            best[intent] = m
+        ranked = sorted(best.items(), key=lambda kv: -kv[1])
+        top_intent, top_s = ranked[0]
+        margin = top_s - (ranked[1][1] if len(ranked) > 1 else 0.0)
+        if top_s < self.min_cos or margin < self.min_margin:
+            return None
+        return {"intent": top_intent, "score": round(top_s, 3), "margin": round(margin, 3),
+                "min_cos": self.min_cos, "min_margin": self.min_margin,
+                "scores": {k: round(v, 3) for k, v in ranked[:4]}}
+
+    def close(self):
+        try:
+            self.con.close()
+        except Exception:
+            pass
+
+
+def _intent_fmm(text, frame, tokv, max_len=8):
+    """意图分词（与 build_intent_kb.py 构建期同规则，改动须两处同步）：
+    _base_norm 归一 → 数字连续段归并为 <NUM> → ASCII 字母连续段为一个 token →
+    framevocab 问式词 + 向量库词表 FMM 前向最大匹配（不过滤虚词/问式词）→
+    未登录中文连续段按 _vec_tokenize 同规则拆单字/bigram（是否可取向量在池化阶段决定）。"""
+    s = _base_norm(text)
+    out, run = [], []
+    n = len(s)
+    i = 0
+
+    def flush():
+        if not run:
+            return
+        if len(run) == 1:
+            out.append(run[0])
+        else:
+            for j in range(len(run) - 1):
+                out.append(run[j] + run[j + 1])
+        run.clear()
+
+    while i < n:
+        ch = s[i]
+        if ch.isdigit():
+            flush()
+            j = i
+            while j < n and s[j].isdigit():
+                j += 1
+            out.append("<NUM>")
+            i = j
+            continue
+        if ("a" <= ch <= "z") or ("A" <= ch <= "Z"):
+            flush()
+            j = i
+            while j < n and (("a" <= s[j] <= "z") or ("A" <= s[j] <= "Z")):
+                j += 1
+            out.append(s[i:j].lower())
+            i = j
+            continue
+        if not ("\u4e00" <= ch <= "\u9fff"):
+            flush()
+            i += 1
+            continue
+        best = None
+        j = i
+        end = min(n, i + max_len)
+        while j < end:
+            seg = s[i:j + 1]
+            if seg in frame or seg in tokv:
+                best = (seg, j + 1)
+            j += 1
+        if best:
+            flush()
+            out.append(best[0])
+            i = best[1]
+        else:
+            run.append(ch)
+            i += 1
+    flush()
+    return out
+
+
+def _intent_hint(q, vkb):
+    """意图近邻提示（可选层）：挂载了意图库且启用神经向量时返回 {intent,score,margin,scores}，
+    否则 None。约定：正则优先——该提示只在正则未覆盖或正则明显误判时按阈值补位，
+    不覆盖任何正则已明确路由的分支。"""
+    if vkb is None:
+        return None
+    ik = getattr(vkb, "intent", None)
+    if ik is None:
+        return None
+    try:
+        return ik.classify(q, vkb)
+    except Exception:
+        return None
+
+
+def _hint_allows_desc(hint):
+    """意图提示是否强烈指向释义/用途类问法（用于放行被「为什么/比较」正则误拦的描述式问句）。"""
+    return bool(hint and hint.get("intent") in ("definition", "usage")
+                and float(hint.get("margin") or 0.0) >= 0.10)
+
+
+def _hint_residue_safe(qn, title, vkb):
+    """意图放行时的内置残余安全判定：问句去掉标题后的残余经意图 FMM 切词，
+    若不含任何向量词表内的真实内容词（只剩问式词/词表外残段），则判定为「实体 + 问式」问句，
+    可绕过内置短标题残余冲突护栏；只要残余里有真实词（如「量子石榴石谐振腔」里的 石榴/谐振）
+    就保持拦截，防伪造专名。"""
+    if vkb is None or getattr(vkb, "intent", None) is None:
+        return False
+    ik = vkb.intent
+    t = plain_norm(title)
+    if not t or t not in qn:
+        return False
+    rest = qn.replace(t, "", 1)
+    if len(rest) < 2:
+        return False
+    frame = ik._framevocab()
+    tokv = vkb.neural.tokens() if getattr(vkb, "neural", None) is not None else {}
+    vocab = vkb._ensure()[0]
+    for x in _intent_fmm(rest, frame, tokv):
+        if x in frame:
+            continue
+        if x in vocab:
+            return False
+    return True
+
+
+def _hint_label(hint):
+    return "意图近邻(%s, cos=%.2f/margin=%.2f)" % (
+        hint.get("intent"), float(hint.get("score") or 0.0), float(hint.get("margin") or 0.0))
+
+
+def _vec_search(vkb, q, present=None, topn=4, skip=None):
     """向量检索：查询句向量（idf 加权，OOV 做有限同义词林扩展）× 文档句向量余弦，
     覆盖率 = 查询实词（含低频实词精确命中）的 idf 覆盖比例，综合分 = 0.45*cos + 0.55*覆盖率。
     返回 (tokens, [(综合分, cos, 覆盖率, title, lib)]，按综合分降序、同标题去重)。
-    若 VectorKB 已挂载神经向量层（P1），改用 512 维预训练句向量打分（见 _vec_search_neural）。"""
+    若 VectorKB 已挂载神经向量层（P1），改用 512 维预训练句向量打分（见 _vec_search_neural）。
+    skip（可选）：意图放行时跳过的问式词集合，不参与向量/覆盖率/候选统计。"""
     if getattr(vkb, "neural", None) is not None:
-        return _vec_search_neural(vkb, q, present, topn)
+        return _vec_search_neural(vkb, q, present, topn, skip=skip)
     vocab, trie = vkb._ensure()
     toks, seen = [], set()
     for t in _vec_tokenize(q, trie):
         if t not in seen:
             seen.add(t)
+            if skip:
+                # 意图放行模式：问式词与词表外残段（做什么→做什 等）一律不计入覆盖率
+                if t in skip or t not in vocab:
+                    continue
             toks.append(t)
     if not toks or vkb.dim <= 0:
         return toks, []
@@ -3534,16 +3794,21 @@ def _vec_search(vkb, q, present=None, topn=4):
     return toks, out
 
 
-def _vec_search_neural(vkb, q, present=None, topn=4):
+def _vec_search_neural(vkb, q, present=None, topn=4, skip=None):
     """P1 神经向量检索：查询词查表得到 512 维句向量（idf 加权池化）× 篇句向量余弦；
     覆盖率沿用词表倒排（精确命中/低频实词/同义扩展）统计；综合分 = 0.45*cos + 0.55*覆盖率。
-    候选先按覆盖率权重截断到 400 个再算点积，避免常见词候选上千时纯 Python 点积过慢。"""
+    候选先按覆盖率权重截断到 400 个再算点积，避免常见词候选上千时纯 Python 点积过慢。
+    skip（可选）：意图放行时跳过的问式词集合，不参与向量/覆盖率/候选统计。"""
     nk = vkb.neural
     vocab, trie = vkb._ensure()
     toks, seen = [], set()
     for t in _vec_tokenize(q, trie):
         if t not in seen:
             seen.add(t)
+            if skip:
+                # 意图放行模式：问式词与词表外残段（做什么→做什 等）一律不计入覆盖率
+                if t in skip or t not in vocab:
+                    continue
             toks.append(t)
     if not toks or nk.dim <= 0:
         return toks, []
@@ -3645,18 +3910,23 @@ def _vec_search_neural(vkb, q, present=None, topn=4):
     return toks, out
 
 
-def _vec_gate(toks, cand, neural=False):
-    """向量候选统一护栏：query 至少 2 个实词；覆盖率下限按实词数（≤2 词 0.85 / 3 词 0.75 / ≥4 词 0.55）；
-    余弦 ≥0.55；综合分 ≥0.72（神经向量 0.64）；与向量第二名间隔 ≥0.04（神经向量 0.07，防近邻打平）。
+def _vec_gate(toks, cand, neural=False, relax=False):
+    """向量候选统一护栏：query 至少 2 个实词（意图放行 relax=True 时放宽到 1 个，即纯实体问句）；
+    覆盖率下限按实词数（≤2 词 0.85 / 3 词 0.75 / ≥4 词 0.55）；
+    余弦 ≥0.55；综合分 ≥0.72（神经向量 0.64）；与向量第二名间隔 ≥0.04（神经向量 0.07，防近邻打平；
+    relax 模式单实体问句的天然近邻（如 望远镜/天文望远镜）间隔小，统一放宽到 0.04）。
     通过返回 (sc, cos, cov, title, margin)。neural=True 时阈值按 512 维预训练句向量的分布校准。"""
-    if len(toks) < 2 or not cand:
+    if len(toks) < (1 if relax else 2) or not cand:
         return None
     sc, cos, cov, title, _lib = cand[0]
     second = cand[1][0] if len(cand) > 1 else 0.0
     margin = sc - second
     n = len(toks)
     min_cov = 0.85 if n <= 2 else (0.75 if n == 3 else 0.55)
-    min_sc, min_margin = (0.64, 0.07) if neural else (0.72, 0.04)
+    if relax:
+        min_sc, min_margin = (0.64, 0.04) if neural else (0.72, 0.04)
+    else:
+        min_sc, min_margin = (0.64, 0.07) if neural else (0.72, 0.04)
     if cov < min_cov or cos < 0.55 or sc < min_sc or margin < min_margin:
         return None
     return sc, cos, cov, title, margin
@@ -3666,7 +3936,8 @@ _VEC_DESC_RE = re.compile(
     r"(?:是什么|是啥|什么意思|啥意思|指什么|指的是什么|是指什么|指的是啥|称为|叫做)[?？\s]*$")
 
 
-def _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, mode, replaced=None):
+def _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, mode, replaced=None,
+                intent_hint=None):
     """按向量命中标题构造答案（与词法 preset_row 路径同源），标注 semantic.type=vector 与 mode。"""
     row = con.execute("SELECT * FROM terms WHERE title=? LIMIT 1", (title,)).fetchone()
     if not row:
@@ -3682,6 +3953,8 @@ def _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, mo
               "query_tokens": toks, "note": "向量语义相似检索，非字面匹配"}
     if replaced:
         sem_ev["replaced"] = replaced
+    if intent_hint:
+        sem_ev["intent"] = dict(intent_hint)
     ev = res.setdefault("evidence", {})
     ev["matched_by"] = [label] + list(ev.get("matched_by", []))
     ev["semantic"] = sem_ev
@@ -3702,15 +3975,25 @@ def _try_vector(con, q, qn, threshold, t0, vkb):
         return None
     if not qn or len(qn) > 80 or NUMERIC_RE.search(qn):
         return None
+    hint = _intent_hint(q, vkb)
+    relax = False
+    skip = None
+    if _hint_allows_desc(hint):
+        # 意图放行：跳过问式词统计（覆盖率只看内容词），并放宽单实词门
+        skip = vkb.intent.skip_set()
+        relax = True
     if _VEC_WHY_RE.search(q) or _VEC_CMP_RE.search(q):
-        return None
+        # 意图近邻补位：正则把口语化释义/用途问法误拦为解释/比较型时，按高置信近邻放行
+        if not relax:
+            return None
     present = vkb.titles_for(con)
-    toks, cand = _vec_search(vkb, q, present, topn=3)
-    g = _vec_gate(toks, cand, neural=getattr(vkb, "neural", None) is not None)
+    toks, cand = _vec_search(vkb, q, present, topn=3, skip=skip)
+    g = _vec_gate(toks, cand, neural=getattr(vkb, "neural", None) is not None, relax=relax)
     if not g:
         return None
     sc, cos, cov, title, margin = g
-    return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "fallback")
+    return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "fallback",
+                       intent_hint=hint)
 
 
 def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.10):
@@ -3728,17 +4011,27 @@ def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.1
     返回新结果（semantic.mode="rerank"，附 replaced），或 None 表示维持当前结果。"""
     if vkb is None or not qn or len(qn) > 80 or NUMERIC_RE.search(qn):
         return None
+    hint = _intent_hint(q, vkb)
+    relax = False
+    skip = None
+    if _hint_allows_desc(hint):
+        # 意图放行：跳过问式词统计（覆盖率只看内容词），并放宽单实词门
+        skip = vkb.intent.skip_set()
+        relax = True
     if _VEC_WHY_RE.search(q) or _VEC_CMP_RE.search(q):
-        return None
+        # 意图近邻补位：正则把口语化释义/用途问法误拦为解释/比较型时，按高置信近邻放行
+        if not relax:
+            return None
     present = vkb.titles_for(con)
-    toks, cand = _vec_search(vkb, q, present, topn=6)
-    g = _vec_gate(toks, cand, neural=getattr(vkb, "neural", None) is not None)
+    toks, cand = _vec_search(vkb, q, present, topn=6, skip=skip)
+    g = _vec_gate(toks, cand, neural=getattr(vkb, "neural", None) is not None, relax=relax)
     if not g:
         return None
     sc, cos, cov, title, margin = g
     cur = current if (current and current.get("ok")) else None
     if cur is None:
-        return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "fallback")
+        return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "fallback",
+                           intent_hint=hint)
     ctitle = str(cur.get("title") or "")
     cscore = float(cur.get("score", 0.0) or 0.0)
     if ctitle == title:
@@ -3752,12 +4045,14 @@ def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.1
     direct = _is_direct_hit(cur)
     contained = "标题包含" in reasons
     qplain = plain_norm(q)
-    desc = bool(_VEC_DESC_RE.search(qplain)) and len(qplain) >= len(plain_norm(ctitle)) + 3
+    # 描述式问句判定：正则（…是什么/什么意思）或高置信意图近邻（definition/usage）
+    desc = (bool(_VEC_DESC_RE.search(qplain)) or _hint_allows_desc(hint)) \
+        and len(qplain) >= len(plain_norm(ctitle)) + 3
     contained_desc = contained and desc
     if not (contained_desc or not direct or conf >= cscore + min_conf_delta):
         return None
     return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "rerank",
-                       replaced={"title": ctitle, "score": round(cscore, 3)})
+                       replaced={"title": ctitle, "score": round(cscore, 3)}, intent_hint=hint)
 
 
 # ---------------- 多轮会话上下文（主题跟踪 + 指代/省略追问解析） ----------------
@@ -4009,7 +4304,7 @@ document.getElementById('fbBtn').onclick = async () => {
 </script></body></html>"""
 
 
-def make_handler(con, token, builtin=None, semantic=None, vector=None):
+def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=None):
     sessions = SessionStore()
 
     class Handler(BaseHTTPRequestHandler):
@@ -4053,6 +4348,31 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None):
                 n_fb = con.execute("SELECT count(*) FROM feedback").fetchone()[0]
                 b_terms = builtin.execute("SELECT count(*) FROM terms").fetchone()[0] if builtin is not None else 0
                 nk = getattr(vector, "neural", None) if vector is not None else None
+                ik = getattr(vector, "intent", None) if vector is not None else None
+
+                def _ref_built(path):
+                    # 参考库构建完成时间（built_at 字符串 → unix ts）；打不开时返回 0 表示未知
+                    try:
+                        c2 = open_db_ro(path)
+                        b = dict(c2.execute("SELECT k, v FROM meta").fetchall()).get("built_at") or ""
+                        c2.close()
+                        return time.mktime(time.strptime(b, "%Y-%m-%d %H:%M:%S"))
+                    except Exception:
+                        return 0.0
+
+                # 参考库保鲜提示：主库最新词条时间晚于参考库构建时间（投喂后未重建）时标记 stale。
+                # 用词条时间而非文件 mtime——服务启动 touch 主库文件会造成误报。
+                main_created = 0.0
+                try:
+                    main_created = float(con.execute(
+                        "SELECT COALESCE(max(created_at), 0) FROM terms").fetchone()[0] or 0)
+                except Exception:
+                    pass
+                stale = {}
+                if main_created > 0 and vector is not None:
+                    stale["vector"] = main_created > _ref_built(vector.path)
+                if main_created > 0 and nk is not None:
+                    stale["neural"] = main_created > _ref_built(nk.path)
                 return self._send(200, {"ok": True, "terms": n_terms, "feedback": n_fb,
                                         "builtin": builtin is not None, "builtin_terms": b_terms,
                                         "semantic": semantic is not None,
@@ -4060,6 +4380,10 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None):
                                         "vector_model": (vector.model if vector is not None else ""),
                                         "neural": nk is not None,
                                         "neural_model": (nk.model if nk is not None else ""),
+                                        "intent": ik is not None,
+                                        "intent_model": (ik.model if ik is not None else ""),
+                                        "intent_intents": (sorted(ik._exemplars()) if ik is not None else []),
+                                        "stale": stale,
                                         "sessions": sessions.count(),
                                         "threshold": ACCEPT_SCORE, "bind": "127.0.0.1"})
             if p == "/api/tool/schema":
@@ -4359,9 +4683,17 @@ def main():
                     help="启用神经向量层（P1：用 data/neural_kb.sqlite3 的预训练句向量替代 PPMI-SVD 打分）")
     ap.add_argument("--neural-db", type=str, default=None,
                     help="神经向量库路径（默认 data/neural_kb.sqlite3）")
+    ap.add_argument("--intent-db", type=str, default=None,
+                    help="意图 exemplar 库路径（默认 data/intent_kb.sqlite3，--neural 时自动挂载）")
+    ap.add_argument("--no-intent", action="store_true", help="禁用意图近邻分类（只走正则路由）")
+    ap.add_argument("--intent", type=str, default=None,
+                    help="意图分类调试：只打印问句的意图近邻分类结果，不作答")
     ap.add_argument("--ask-llm", type=str, default=None,
                     help="P2：带 LLM 生成层问答（配置 MB_LLM_BASE_URL 等环境变量；未配置时抽取式降级）")
     args = ap.parse_args()
+    if args.intent_db:
+        global INTENT_PATH
+        INTENT_PATH = pathlib.Path(args.intent_db)
     if args.selftest:
         selftest(); return
     db_path = pathlib.Path(args.db) if args.db else DB_PATH
@@ -4404,6 +4736,12 @@ def main():
             print("神经向量层已启用: %s（只读，%s）" % (vector_kb.neural.path, vector_kb.neural.model))
         elif args.neural:
             print("警告: 未找到神经向量库 %s，已回退 PPMI-SVD 向量" % (args.neural_db or NEURAL_PATH))
+    if args.no_intent and vector_kb is not None and getattr(vector_kb, "intent", None) is not None:
+        vector_kb.intent.close()
+        vector_kb.intent = None
+    if vector_kb is not None and getattr(vector_kb, "intent", None) is not None:
+        print("意图近邻分类已启用: %s（min_cos=%.2f/min_margin=%.2f，正则优先、近邻补位）" % (
+            vector_kb.intent.path, vector_kb.intent.min_cos, vector_kb.intent.min_margin))
     if args.clear:
         for tbl in ("terms", "terms_fts", "term_facts", "term_relations", "term_links", "feedback"):
             con.execute("DELETE FROM " + tbl)
@@ -4412,6 +4750,12 @@ def main():
     if args.feed or args.feed_file:
         txt = args.feed or pathlib.Path(args.feed_file).read_text(encoding="utf-8")
         print(json.dumps(feed(con, txt), ensure_ascii=False))
+    if args.intent:
+        hint = _intent_hint(args.intent, vector_kb)
+        if hint is None:
+            hint = {"intent": None,
+                    "note": "意图库未挂载或近邻置信不足（min_cos/min_margin 未达标），走正则路由"}
+        print(json.dumps(hint, ensure_ascii=False, indent=1))
     if args.ask:
         print(json.dumps(ask(con, args.ask, builtin=builtin_con, semantic=semantic_kb,
                              vector=vector_kb),
@@ -4448,7 +4792,8 @@ def main():
     if args.serve:
         token = load_token(db_path)
         srv = ThreadingHTTPServer(("127.0.0.1", args.port),
-                                  make_handler(con, token, builtin_con, semantic_kb, vector_kb))
+                                  make_handler(con, token, builtin_con, semantic_kb, vector_kb,
+                                               db_path=db_path))
         print("MiniBrain ready: http://127.0.0.1:%d/?token=%s" % (args.port, token), flush=True)
         print("API 需携带 X-Token: %s" % token, flush=True)
         try:
@@ -4460,6 +4805,8 @@ def main():
     if semantic_kb is not None:
         semantic_kb.close()
     if vector_kb is not None:
+        if getattr(vector_kb, "intent", None) is not None:
+            vector_kb.intent.close()
         if getattr(vector_kb, "neural", None) is not None:
             vector_kb.neural.close()
         vector_kb.close()

@@ -6,11 +6,12 @@
   首次会从 HF 镜像下载 BAAI/bge-small-zh-v1.5（缓存到 data/cache/hf，已 gitignore）。
 - 运行期：mini_brain.py 只用标准库查表 + 整数点积，不需要 torch/transformers。
 - 产物：
-    docs(id, lib, title, vec BLOB int8, scale REAL)   # 篇句向量
+    docs(id, lib, title, vec BLOB int8, scale REAL, thash TEXT)  # 篇句向量（thash=正文 md5，供增量）
     vocab(id, term, df, idf, vec BLOB int8, scale REAL)  # 词条向量（供查询词查表池化）
     meta(k, v)
 """
 import argparse
+import hashlib
 import os
 import pathlib
 import sqlite3
@@ -97,14 +98,18 @@ def _quantize(v):
     return q.tobytes(), s
 
 
-def build(out_path=DEFAULT_OUT, model_name=DEFAULT_MODEL, limit=0, force=False):
+def _md5(s):
+    return hashlib.md5(s.encode("utf-8")).hexdigest()
+
+
+def build(out_path=DEFAULT_OUT, model_name=DEFAULT_MODEL, limit=0, force=False, incremental=False):
     _setup_hf_env()
     _ensure_runtime()
     import build_vector_kb as bv
 
     out_path = pathlib.Path(out_path)
-    if out_path.exists() and not force:
-        raise SystemExit("已存在 %s，如需重建请加 --force" % out_path)
+    if out_path.exists() and not force and not incremental:
+        raise SystemExit("已存在 %s，如需重建请加 --force 或 --incremental" % out_path)
     t0 = time.perf_counter()
     docs = bv.load_docs()
     if not docs:
@@ -118,6 +123,26 @@ def build(out_path=DEFAULT_OUT, model_name=DEFAULT_MODEL, limit=0, force=False):
     con_v.close()
     if not vocab:
         raise SystemExit("vector_kb.sqlite3 的 vocab 为空")
+
+    # 增量模式：旧库缺 thash 列时自动退回全量（重建一次建立基线，之后可增量）
+    inc = False
+    old_docs = {}   # (lib, title) -> (vec, scale, thash)   跨库同名标题各自独立（title 键会互相覆盖导致误重编码）
+    old_vocab = {}  # term -> (vec, scale)
+    if incremental and out_path.exists():
+        con_old = sqlite3.connect("file:" + out_path.as_posix() + "?mode=ro", uri=True)
+        cols = [r[1] for r in con_old.execute("PRAGMA table_info(docs)")]
+        if "thash" in cols:
+            inc = True
+            for lib, title, vec, scale, th in con_old.execute(
+                    "SELECT lib, title, vec, scale, thash FROM docs"):
+                old_docs[(lib, title)] = (vec, scale, th)
+            for term, vec, scale in con_old.execute("SELECT term, vec, scale FROM vocab"):
+                old_vocab[term] = (vec, scale)
+        con_old.close()
+        if not inc:
+            print("旧库缺 thash 列，本次执行全量重建（此后可 --incremental）", flush=True)
+    inc_kept = inc_new = inc_dropped = inc_new_terms = 0
+
     print("语料 %d 篇 / 词条 %d / 模型 %s，加载模型…" % (len(docs), len(vocab), model_name), flush=True)
 
     tok, model = _load_model(model_name)
@@ -134,33 +159,72 @@ def build(out_path=DEFAULT_OUT, model_name=DEFAULT_MODEL, limit=0, force=False):
     con.execute("PRAGMA journal_mode=OFF")
     con.execute("PRAGMA synchronous=OFF")
     con.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
-    con.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, lib TEXT, title TEXT, vec BLOB, scale REAL)")
-    con.execute("CREATE TABLE vocab(id INTEGER PRIMARY KEY, term TEXT UNIQUE, df INTEGER, idf REAL, vec BLOB, scale REAL)")
+    con.execute("CREATE TABLE docs(id INTEGER PRIMARY KEY, lib TEXT, title TEXT, vec BLOB, "
+                "scale REAL, thash TEXT)")
+    con.execute("CREATE TABLE vocab(id INTEGER PRIMARY KEY, term TEXT UNIQUE, df INTEGER, "
+                "idf REAL, vec BLOB, scale REAL)")
 
-    # 1) 文档句向量（标题：定义 前 200 字）
-    texts = ["%s：%s" % (d[1], d[3]) for d in docs]
+    # 1) 文档句向量（标题：定义 前 200 字）。增量模式：正文 md5 未变的篇目直接沿用旧向量。
     rows = []
-    batch = 96
-    for i in range(0, len(texts), batch):
-        chunk = texts[i:i + batch]
-        V = _encode(tok, model, chunk, 96, batch)
-        for j, v in enumerate(V):
-            blob, sc = _quantize(v)
-            lib, title = docs[i + j][0], docs[i + j][1]
-            rows.append((i + j, lib, title, blob, sc))
-        if len(rows) % 4800 < batch:
-            print("  文档 %d/%d %.0fs" % (len(rows), len(texts), time.perf_counter() - t0), flush=True)
-    con.executemany("INSERT INTO docs(id, lib, title, vec, scale) VALUES (?,?,?,?,?)", rows)
+    if inc:
+        new_keys = {(d[0], d[1]) for d in docs}
+        to_encode = []  # (docs 下标, text, thash)
+        for i, d in enumerate(docs):
+            text = "%s：%s" % (d[1], d[3])
+            th = _md5(text)
+            old = old_docs.get((d[0], d[1]))
+            if old is not None and old[2] == th:
+                rows.append((len(rows), d[0], d[1], old[0], old[1], th))
+                inc_kept += 1
+            else:
+                to_encode.append((i, text, th))
+        inc_dropped = sum(1 for k in old_docs if k not in new_keys)
+        inc_new = len(to_encode)
+        print("增量：沿用 %d / 重编码 %d / 删除 %d 篇" % (inc_kept, inc_new, inc_dropped), flush=True)
+        batch = 96
+        done = 0
+        for k in range(0, len(to_encode), batch):
+            chunk = to_encode[k:k + batch]
+            V = _encode(tok, model, [c[1] for c in chunk], 96, batch)
+            for j, v in enumerate(V):
+                i, _text, th = chunk[j]
+                blob, sc = _quantize(v)
+                rows.append((len(rows), docs[i][0], docs[i][1], blob, sc, th))
+            done += len(chunk)
+            if done % 4800 < batch:
+                print("  文档 %d/%d %.0fs" % (done, len(to_encode), time.perf_counter() - t0), flush=True)
+    else:
+        texts = ["%s：%s" % (d[1], d[3]) for d in docs]
+        batch = 96
+        for i in range(0, len(texts), batch):
+            chunk = texts[i:i + batch]
+            V = _encode(tok, model, chunk, 96, batch)
+            for j, v in enumerate(V):
+                blob, sc = _quantize(v)
+                lib, title = docs[i + j][0], docs[i + j][1]
+                rows.append((i + j, lib, title, blob, sc, _md5(chunk[j])))
+            if len(rows) % 4800 < batch:
+                print("  文档 %d/%d %.0fs" % (len(rows), len(texts), time.perf_counter() - t0), flush=True)
+    con.executemany("INSERT INTO docs(id, lib, title, vec, scale, thash) VALUES (?,?,?,?,?,?)", rows)
     print("文档编码完成 %d 篇，用时 %.1fs；开始编码词条…" % (len(rows), time.perf_counter() - t0), flush=True)
 
-    # 2) 词条向量（查询侧查表池化用；与运行期查询切词后逐个 token 查表对应）
-    terms = [r[1] for r in vocab]
+    # 2) 词条向量（查询侧查表池化用）。增量模式：词义不随语料变化，旧词直接沿用，只编码新词。
     vrows = []
-    for i in range(0, len(terms), 256):
-        chunk = terms[i:i + 256]
+    terms_new = []
+    for vid, term, df, idf in vocab:
+        old = old_vocab.get(term) if inc else None
+        if old is not None:
+            vrows.append((vid, term, int(df), float(idf), old[0], old[1]))
+        else:
+            terms_new.append((vid, term, df, idf))
+    inc_new_terms = len(terms_new)
+    if inc:
+        print("增量：词条沿用 %d / 新编码 %d" % (len(vocab) - inc_new_terms, inc_new_terms), flush=True)
+    for i in range(0, len(terms_new), 256):
+        chunk = [t[1] for t in terms_new[i:i + 256]]
         V = _encode(tok, model, chunk, 24, 256)
         for j, v in enumerate(V):
-            vid, term, df, idf = vocab[i + j]
+            vid, term, df, idf = terms_new[i + j]
             blob, sc = _quantize(v)
             vrows.append((vid, term, int(df), float(idf), blob, sc))
     con.executemany("INSERT INTO vocab(id, term, df, idf, vec, scale) VALUES (?,?,?,?,?,?)", vrows)
@@ -174,13 +238,23 @@ def build(out_path=DEFAULT_OUT, model_name=DEFAULT_MODEL, limit=0, force=False):
         "quant": "int8/sym per-row scale",
         "doc_maxlen": "96",
         "text": "title：definition[:200]",
+        "incremental": "1" if inc else "0",
         "built_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
+    if inc:
+        meta["inc_kept"] = str(inc_kept)
+        meta["inc_new"] = str(inc_new)
+        meta["inc_dropped"] = str(inc_dropped)
+        meta["inc_new_terms"] = str(inc_new_terms)
     con.executemany("INSERT INTO meta(k, v) VALUES (?, ?)", list(meta.items()))
     con.commit()
     con.close()
     if out_path.exists():
-        out_path.unlink()
+        try:
+            out_path.unlink()
+        except PermissionError:
+            raise SystemExit("%s 正被占用（Windows 下运行中的 mini_brain 服务会锁定该文件），"
+                             "请先停止服务再重建" % out_path)
     os.replace(tmp, out_path)
     size = out_path.stat().st_size
     print("完成：%s（%.2f MB，总耗时 %.1fs）" % (out_path, size / 1048576.0, time.perf_counter() - t0), flush=True)
@@ -193,8 +267,10 @@ def main():
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--limit", type=int, default=0, help="只编码前 N 篇（调试用）")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--incremental", action="store_true",
+                    help="增量模式：只重编码正文变化的篇目与新词条（旧库需含 thash 列）")
     args = ap.parse_args()
-    build(args.out, args.model, args.limit, args.force)
+    build(args.out, args.model, args.limit, args.force, args.incremental)
 
 
 if __name__ == "__main__":
