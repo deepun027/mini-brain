@@ -173,11 +173,11 @@ function renderBatch(d, preview){
   let h = '';
   for(const it of d.items){
     const stTxt = preview ? '预览' : it.status;
-    h += '<div class="feedrow"><span><b>'+it.title+'</b>'+(it.domain?' <span class="tag">'+it.domain+'</span>':'')+
-      (it.warnings&&it.warnings.length?' <span class="err">'+it.warnings[0]+'</span>':'')+'</span>'+
-      '<span class="st-'+it.status+'">'+stTxt+'</span></div>';
+    h += '<div class="feedrow"><span><b>'+esc(it.title)+'</b>'+(it.domain?' <span class="tag">'+esc(it.domain)+'</span>':'')+
+      (it.warnings&&it.warnings.length?' <span class="err">'+esc(it.warnings[0])+'</span>':'')+'</span>'+
+      '<span class="st-'+esc(it.status)+'">'+esc(stTxt)+'</span></div>';
   }
-  if(d.skipped_lines && d.skipped_lines.length) h += '<div class="err" style="margin-top:8px">跳过行：'+d.skipped_lines.join('；')+'</div>';
+  if(d.skipped_lines && d.skipped_lines.length) h += '<div class="err" style="margin-top:8px">跳过行：'+esc(d.skipped_lines.join('；'))+'</div>';
   if(d.summary) h += '<div class="muted" style="margin-top:8px">合计：新增 '+d.summary.added+' · 更新 '+d.summary.updated+' · 跳过 '+d.summary.skipped+'</div>';
   el.innerHTML = h;
 }
@@ -203,7 +203,7 @@ document.getElementById('fbBtn').onclick = async () => {
 // —— 知识图谱 ——
 const GS = 680, GH = 480, CX = GS/2, CY = GH/2;
 const RADII = {1: 108, 2: 172, 3: 228};   // 各层半径（深度 3 时收窄防出界）
-function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function renderGraph(d){
   const wrap = document.getElementById('gsWrap');
   document.getElementById('gstat').textContent = '根词条「'+d.term+'」· '+d.nodes.length+' 节点 / '+d.edges.length+' 边 · 深度 '+d.depth;
@@ -349,6 +349,8 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
             n = int(self.headers.get("Content-Length") or 0)
             if n <= 0:
                 return {}
+            if n > 2 * 1024 * 1024:  # 2MB 上限：防止超大 body 长时间占用 DB_LOCK 阻塞全部请求
+                raise ValueError("body too large (max 2MB)")
             try:
                 obj = json.loads(self.rfile.read(n).decode("utf-8"))
             except Exception:
@@ -541,12 +543,18 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
                 sessions.reset(sid)
                 return self._send(200, {"ok": True, "session": sid, "reset": True})
             if p == "/api/feed":
+                ft = body.get("text")
+                if not isinstance(ft, str):
+                    return self._send(400, {"ok": False, "error": "text 必须为字符串"})
                 stats["feeds"] += 1
-                return self._send(200, feed(con, body.get("text", "")))
+                return self._send(200, feed(con, ft))
             if p == "/api/feed_batch":
                 # 批量投喂：逐条解析、逐条写入，回显 per-item 状态供管理页展示；
                 # preview=true 时仅解析回显（status=preview），不写库、不计投喂统计
-                text = str(body.get("text", ""))
+                text = body.get("text")
+                if not isinstance(text, str):
+                    return self._send(400, {"ok": False,
+                                            "error": "text 必须为字符串（JSON 数组请整体作为字符串传入）"})
                 source = str(body.get("source") or "批量导入")[:40]
                 preview = bool(body.get("preview"))
                 warns = []
@@ -564,12 +572,14 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
                 out, n_added, n_updated = [], 0, 0
                 for it in items:
                     single = json.dumps([it], ensure_ascii=False)
-                    r = feed(con, single, source=source)
+                    # rebuild_links=False：批量期间不逐条全量重建关系图，循环结束统一重建一次
+                    r = feed(con, single, source=source, rebuild_links=False)
                     st = "added" if r.get("added") else ("updated" if r.get("updated") else "skipped")
                     n_added += 1 if st == "added" else 0
                     n_updated += 1 if st == "updated" else 0
                     out.append({"title": it["title"], "domain": it.get("domain") or "",
                                 "status": st, "warnings": r.get("warnings", [])})
+                links_rebuild(con)
                 stats["feeds"] += 1
                 return self._send(200, {"ok": True, "items": out,
                                         "skipped_lines": warns[:10],

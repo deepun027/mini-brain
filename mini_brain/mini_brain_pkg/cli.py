@@ -196,9 +196,11 @@ def main():
     ap.add_argument("--sessions-memory", action="store_true",
                     help="--serve 时改用进程内存会话（重启不保留，旧行为）")
     args = ap.parse_args()
+    # --intent-db 透传给 open_vector（原来改 cli 模块全局变量，vector 读的是 config 绑定，静默失效）
     if args.intent_db:
-        global INTENT_PATH
-        INTENT_PATH = pathlib.Path(args.intent_db)
+        ipath = pathlib.Path(args.intent_db)
+        if not ipath.exists():
+            raise SystemExit("意图库不存在: %s" % ipath)
     if args.selftest:
         selftest(); return
     db_path = pathlib.Path(args.db) if args.db else DB_PATH
@@ -227,9 +229,11 @@ def main():
             vp = pathlib.Path(args.vector)
             if not vp.exists():
                 raise SystemExit("向量语义库不存在: %s" % vp)
-            vector_kb = open_vector(vp, neural=args.neural, neural_path=args.neural_db)
+            vector_kb = open_vector(vp, neural=args.neural, neural_path=args.neural_db,
+                                    intent_path=args.intent_db if args.intent_db else None)
         else:
-            vector_kb = open_vector(VECTOR_PATH, neural=args.neural, neural_path=args.neural_db)
+            vector_kb = open_vector(VECTOR_PATH, neural=args.neural, neural_path=args.neural_db,
+                                    intent_path=args.intent_db if args.intent_db else None)
     if builtin_con is not None:
         print("内置知识库已加载: %s（%d 条，只读）" % (
             args.builtin or BUILTIN_PATH, builtin_con.execute("SELECT count(*) FROM terms").fetchone()[0]))
@@ -301,9 +305,15 @@ def main():
         else:
             spath = args.sessions_db or (pathlib.Path(db_path).parent / "sessions.sqlite3")
             sess_store = SqliteSessionStore(spath)
-        srv = ThreadingHTTPServer(("127.0.0.1", args.port),
-                                  make_handler(con, token, builtin_con, semantic_kb, vector_kb,
-                                               db_path=db_path, session_store=sess_store))
+        class _Srv(ThreadingHTTPServer):
+            # Windows 下 SO_REUSEADDR 允许同端口双绑静默成僵尸，禁掉
+            allow_reuse_address = False
+        try:
+            srv = _Srv(("127.0.0.1", args.port),
+                       make_handler(con, token, builtin_con, semantic_kb, vector_kb,
+                                    db_path=db_path, session_store=sess_store))
+        except OSError as e:
+            raise SystemExit("端口 %d 无法监听（%s）。可能已被其它实例占用，换 --port 试试" % (args.port, e))
         print("MiniBrain ready: http://127.0.0.1:%d/?token=%s" % (args.port, token), flush=True)
         print("API 需携带 X-Token: %s" % token, flush=True)
         if not args.sessions_memory:

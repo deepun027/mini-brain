@@ -125,16 +125,17 @@ class VectorKB:
         self.neural = None
         self.intent = None
 
-    def enable_neural(self, path=None):
+    def enable_neural(self, path=None, intent_path=None):
         """挂载神经向量层（P1）：启用后 `_vec_search` 改用预训练句向量打分，词表/倒排/覆盖率仍复用本库。
         意图 exemplar 库（若存在）随之自动挂载：近邻分类复用本库切词 trie 与神经词表，需 --no-intent 显式关闭。"""
         p = pathlib.Path(path) if path else NEURAL_PATH
         if not p.exists():
             return False
         self.neural = NeuralKB(p)
-        if INTENT_PATH.exists():
+        ipath = pathlib.Path(intent_path) if intent_path else INTENT_PATH
+        if ipath.exists():
             try:
-                self.intent = IntentKB(INTENT_PATH)
+                self.intent = IntentKB(ipath)
             except Exception:
                 self.intent = None
         return True
@@ -160,7 +161,12 @@ class VectorKB:
         return self._vocab, self._trie
 
     def titles_for(self, con):
-        key = id(con)
+        # 缓存键用主库文件路径而非 id(con)：连接地址复用（gc 后新建连接拿到同地址）会串库缓存
+        try:
+            dbp = next((r[2] for r in con.execute("PRAGMA database_list") if r[1] == "main"), "")
+        except Exception:
+            dbp = ""
+        key = (dbp,)  # :memory: 库路径为空串，跨库串缓存仅限内存库且 count 校验兜底，可接受
         n = con.execute("SELECT count(*) FROM terms").fetchone()[0]
         hit = self._titles.get(key)
         if hit is not None and hit[0] == n:
@@ -176,13 +182,13 @@ class VectorKB:
             pass
 
 
-def open_vector(path=None, neural=False, neural_path=None):
+def open_vector(path=None, neural=False, neural_path=None, intent_path=None):
     p = pathlib.Path(path) if path else VECTOR_PATH
     if not p.exists():
         return None
     vkb = VectorKB(p)
     if neural:
-        vkb.enable_neural(neural_path)
+        vkb.enable_neural(neural_path, intent_path=intent_path)
     return vkb
 
 
@@ -813,10 +819,4 @@ def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.1
     return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "rerank",
                        replaced={"title": ctitle, "score": round(cscore, 3)}, intent_hint=hint)
 
-
-# ---------------- 多轮会话上下文（主题跟踪 + 指代/省略追问解析） ----------------
-_CTX_CMP_ELLIPSIS_RE = re.compile(
-    r"^(?:和|与|跟|比)(?P<other>[^和与跟比]{1,12}?)(?:相比|比起来|比|相比起来)?"
-    r"(?:哪个|哪一个|谁)?(?:更|较)?(?P<dim>大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强)"
-)
 

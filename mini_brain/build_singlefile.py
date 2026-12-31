@@ -121,9 +121,10 @@ def main():
     tmp.write_text(product, encoding="utf-8")
     # 校验 3：selftest 子进程
     r = subprocess.run([sys.executable, str(tmp), "--selftest"],
-                       capture_output=True, text=True, timeout=300)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=300)
     if r.returncode != 0:
-        print(r.stdout[-2000:], r.stderr[-2000:])
+        print((r.stdout or "")[-2000:], (r.stderr or "")[-2000:])
         raise SystemExit("[FAIL] 聚合产物 selftest 未通过，未替换 mini_brain.py")
     lines = product.count("\n")
     tmp.replace(OUT)

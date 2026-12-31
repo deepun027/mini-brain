@@ -49,3 +49,19 @@ def plain_norm(text):
     return _canonical("".join(HOMO_MAP.get(ch, ch) for ch in _base_norm(text)))
 
 
+def _parse_valid_date(s):
+    """解析 valid_from/valid_until 的日期（YYYY-MM-DD [HH:MM[:SS]] 或 ISO 日期）；
+    valid_until 视为「有效期截止到该日 23:59:59」，返回 Unix 时间戳；解析失败返回 None。"""
+    s = str(s or "").strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            st = time.strptime(s[:19].strip(), fmt)
+        except ValueError:
+            continue
+        ts = time.mktime(st)
+        if fmt == "%Y-%m-%d":
+            ts += 86399  # 纯日期：截止到当天 23:59:59
+        return ts
+    return None

@@ -251,20 +251,22 @@ def _calc_gcd_lcm(qs):
 
 
 def _calc_fact_pow(qs):
-    m = re.search(r"(\d+)\s*(?:的)?\s*阶乘", qs) or re.search(r"(\d+)\s*!", qs)
+    # 负号/小数必须显式捕获：否则 "-5的阶乘" 会吞掉负号答成 120（错误数学答案比拒答更糟）
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*(?:的)?\s*阶乘", qs) or re.search(r"([+-]?\d+(?:\.\d+)?)\s*!", qs)
     if m:
-        n = int(m.group(1))
-        if n < 0 or n > 500:
-            return None
+        nf = float(m.group(1))
+        if not nf.is_integer() or nf < 0 or nf > 500:
+            return None  # 负数/非整数阶乘未定义，宁可拒答不给错误答案
+        n = int(nf)
         val = math.factorial(n)
         reply = "【内置计算 · 阶乘】%d! = %d。\n答案：**%d**" % (n, val, val)
         return _calc_pack("factorial", "%d 的阶乘" % n, reply,
                           ["内置数学求解器", "math.factorial"], {"kind": "factorial", "n": n, "answer": val})
-    m = re.search(r"(\d+(?:\.\d+)?)\s*的\s*(\d+)\s*次(?:方|幂)", qs)
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*的\s*([+-]?\d+)\s*次(?:方|幂)", qs)
     if m:
         a = float(m.group(1)) if "." in m.group(1) else int(m.group(1))
         b = int(m.group(2))
-        if b > 100 or abs(a) > 10 ** 6:
+        if abs(b) > 100 or abs(a) > 10 ** 6:
             return None
         val = a ** b
         if isinstance(val, float) and val.is_integer():
@@ -272,17 +274,10 @@ def _calc_fact_pow(qs):
         reply = "【内置计算 · 乘方】%s 的 %d 次方 = %s。\n答案：**%s**" % (m.group(1), b, val, val)
         return _calc_pack("power", "%s 的 %d 次方" % (m.group(1), b), reply,
                           ["内置数学求解器", "精确乘方"], {"kind": "power", "base": a, "exp": b, "answer": val})
-    m = re.search(r"(\d+(?:\.\d+)?)\s*的\s*(平方|立方)", qs)
-    if m:
-        a = float(m.group(1)) if "." in m.group(1) else int(m.group(1))
-        e = 2 if m.group(2) == "平方" else 3
-        val = a ** e
-        if isinstance(val, float) and val.is_integer():
-            val = int(val)
-        reply = "【内置计算 · 乘方】%s 的%s = %s。\n答案：**%s**" % (m.group(1), m.group(2), val, val)
-        return _calc_pack("power", "%s 的%s" % (m.group(1), m.group(2)), reply,
-                          ["内置数学求解器", "精确乘方"], {"kind": "power", "base": a, "exp": e, "answer": val})
-    m = re.search(r"(?:根号|√|sqrt)\s*\(?\s*(\d+(?:\.\d+)?)\s*\)?", qs, re.I)
+    # 平方根必须先于平方判定：「4的平方根」不能被「的平方」截胡答成 16
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*的\s*(?:算术)?平方根", qs)
+    if not m:
+        m = re.search(r"(?:根号|√|sqrt)\s*\(?\s*([+-]?\d+(?:\.\d+)?)\s*\)?", qs, re.I)
     if m:
         x = float(m.group(1))
         if x < 0:
@@ -301,6 +296,17 @@ def _calc_fact_pow(qs):
         return _calc_pack("sqrt", "√%s" % m.group(1), reply,
                           ["内置数学求解器", "math.sqrt"],
                           {"kind": "sqrt", "x": x, "answer": val})
+        return None
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*的\s*(平方|立方)(?!根)", qs)
+    if m:
+        a = float(m.group(1)) if "." in m.group(1) else int(m.group(1))
+        e = 2 if m.group(2) == "平方" else 3
+        val = a ** e
+        if isinstance(val, float) and val.is_integer():
+            val = int(val)
+        reply = "【内置计算 · 乘方】%s 的%s = %s。\n答案：**%s**" % (m.group(1), m.group(2), val, val)
+        return _calc_pack("power", "%s 的%s" % (m.group(1), m.group(2)), reply,
+                          ["内置数学求解器", "精确乘方"], {"kind": "power", "base": a, "exp": e, "answer": val})
     return None
 
 
@@ -366,7 +372,9 @@ def _calc_arith(qs):
     val = _safe_arith(s.replace("^", "**"))
     if val is None:
         return None
-    reply = "【内置计算 · 四则运算】%s = %s（按运算符优先级精确计算 ✓）。\n答案：**%s**" % (s, val, val)
+    # 浮点伪影不进展示（0.1+0.2 显示 0.3 而非 0.30000000000000004）；answer 保留原值
+    disp = val if isinstance(val, int) else float(format(val, ".12g"))
+    reply = "【内置计算 · 四则运算】%s = %s（按运算符优先级精确计算 ✓）。\n答案：**%s**" % (s, disp, disp)
     return _calc_pack("arith", "算式 %s" % s, reply,
                       ["内置数学求解器", "受限 AST 求值"], {"kind": "arith", "expr": s, "answer": val})
 

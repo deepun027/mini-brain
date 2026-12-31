@@ -56,11 +56,15 @@ _REFUSAL_HINTS = ("未收录", "无法回答", "不知道", "没有相关", "未
 
 def config():
     """读取 LLM 配置（每次调用现读环境变量，便于运行中切换/测试）。"""
+    try:
+        timeout = float(os.environ.get("MB_LLM_TIMEOUT") or "20")
+    except ValueError:
+        timeout = 20.0  # 环境变量配错不能让 /api/ask_llm 整个无响应
     return {
         "base_url": (os.environ.get("MB_LLM_BASE_URL") or "").strip().rstrip("/"),
         "api_key": (os.environ.get("MB_LLM_API_KEY") or "").strip(),
         "model": (os.environ.get("MB_LLM_MODEL") or "deepseek-chat").strip(),
-        "timeout": float(os.environ.get("MB_LLM_TIMEOUT") or "20"),
+        "timeout": timeout,
     }
 
 

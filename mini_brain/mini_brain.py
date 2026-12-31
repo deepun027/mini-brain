@@ -145,6 +145,24 @@ def plain_norm(text):
     return _canonical("".join(HOMO_MAP.get(ch, ch) for ch in _base_norm(text)))
 
 
+def _parse_valid_date(s):
+    """解析 valid_from/valid_until 的日期（YYYY-MM-DD [HH:MM[:SS]] 或 ISO 日期）；
+    valid_until 视为「有效期截止到该日 23:59:59」，返回 Unix 时间戳；解析失败返回 None。"""
+    s = str(s or "").strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            st = time.strptime(s[:19].strip(), fmt)
+        except ValueError:
+            continue
+        ts = time.mktime(st)
+        if fmt == "%Y-%m-%d":
+            ts += 86399  # 纯日期：截止到当天 23:59:59
+        return ts
+    return None
+
+
 
 
 
@@ -1028,7 +1046,11 @@ def parse_feed(text, warnings=None):
         try:
             arr = json.loads(raw)
         except json.JSONDecodeError:
-            arr = None
+            warn.append("输入以 [ 开头但不是合法 JSON 数组，已全部跳过（请检查格式）")
+            return []
+        if not isinstance(arr, list):
+            warn.append("输入 JSON 顶层不是数组，已全部跳过")
+            return []
         if isinstance(arr, list):
             out = []
             for idx, item in enumerate(arr):
@@ -1093,8 +1115,14 @@ def parse_feed(text, warnings=None):
         # 行内保鲜字段：有效至:2027-12-31 / 置信:0.8（与 JSON 投喂字段对齐）
         vm = re.search(r"(?:有效至|有效期至|有效期)\s*[:：]\s*(\d{4}-\d{2}-\d{2})", definition)
         valid_until = vm.group(1) if vm else ""
-        cm = re.search(r"(?:置信|置信度|可信度)\s*[:：]\s*(0?\.\d+|[01](?:\.0+)?)\b", definition)
-        confidence = float(cm.group(1)) if cm else 1.0
+        cm = re.search(r"(?:置信|置信度|可信度)\s*[:：]\s*(\d+(?:\.\d+)?)", definition)
+        if cm:
+            confidence = float(cm.group(1))
+            if not 0.0 <= confidence <= 1.0:
+                warn.append("第 %d 行 置信 %g 超出 [0,1]，已截断" % (lineno, confidence))
+                confidence = min(max(confidence, 0.0), 1.0)
+        else:
+            confidence = 1.0
         out.append({"title": title, "domain": "自定义资料", "keywords": keywords,
                     "aliases": aliases, "definition": definition,
                     "features": features, "source": "用户导入",
@@ -1124,7 +1152,8 @@ def _atomic_entries(item):
             "version": str(item.get("version") or ""),
             "valid_from": str(item.get("valid_from") or ""),
             "valid_until": str(item.get("valid_until") or ""),
-            "confidence": float(item.get("confidence") or 1.0),
+            "confidence": (1.0 if item.get("confidence") in (None, "")
+                         else min(max(float(item["confidence"]), 0.0), 1.0)),
         })
     return out
 
@@ -1144,7 +1173,7 @@ def _delete_term_rows(con, tid):
     con.execute("DELETE FROM term_links WHERE src_id=? OR dst_id=?", (tid, tid))
 
 
-def feed(con, text, source="用户导入", atomic=False):
+def feed(con, text, source="用户导入", atomic=False, rebuild_links=True):
     pre_warnings = []
     items = parse_feed(text, pre_warnings)
     wanted_atomic = set()
@@ -1166,7 +1195,13 @@ def feed(con, text, source="用户导入", atomic=False):
         ver = str(it.get("version") or "")
         valid_from = str(it.get("valid_from") or "")
         valid_until = str(it.get("valid_until") or "")
-        conf = float(it.get("confidence") or 1.0)
+        if valid_until and _parse_valid_date(valid_until) is None:
+            warnings.append("词条「%s」的 valid_until 非法（%s），已视为永不过期" % (it["title"], valid_until[:20]))
+        raw_conf = it.get("confidence")
+        conf = 1.0 if raw_conf in (None, "") else float(raw_conf)
+        if not 0.0 <= conf <= 1.0:
+            warnings.append("词条「%s」的 confidence=%g 超出 [0,1]，已截断" % (it["title"], conf))
+            conf = min(max(conf, 0.0), 1.0)
         try:
             cur = con.execute(
                 "INSERT INTO terms(title,domain,keywords,aliases,definition,features,source,"
@@ -1221,7 +1256,8 @@ def feed(con, text, source="用户导入", atomic=False):
         fts_maintain(con)
     # 词条有增改删才重建关系图；纯幂等重放不触碰 term_links
     if added or updated or removed:
-        links_rebuild(con)
+        if rebuild_links:
+            links_rebuild(con)
     res = {"ok": True, "added": added, "updated": updated,
            "total": con.execute("SELECT count(*) FROM terms").fetchone()[0],
            "warnings": warnings[:10]}
@@ -1347,23 +1383,6 @@ def score_term(q, row, bm25_bonus=0.0):
             reasons.append("该条目标注已过期(%s)：得分×0.6" % vu[:10])
     return min(1.0, max(0.0, s)), reasons
 
-
-def _parse_valid_date(s):
-    """解析 valid_from/valid_until 的日期（YYYY-MM-DD [HH:MM[:SS]] 或 ISO 日期）；
-    valid_until 视为「有效期截止到该日 23:59:59」，返回 Unix 时间戳；解析失败返回 None。"""
-    s = str(s or "").strip()
-    if not s:
-        return None
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
-        try:
-            st = time.strptime(s[:19].strip(), fmt)
-        except ValueError:
-            continue
-        ts = time.mktime(st)
-        if fmt == "%Y-%m-%d":
-            ts += 86399  # 纯日期：截止到当天 23:59:59
-        return ts
-    return None
 
 
 def fts_candidates(con, qn, limit=200):
@@ -2535,20 +2554,22 @@ def _calc_gcd_lcm(qs):
 
 
 def _calc_fact_pow(qs):
-    m = re.search(r"(\d+)\s*(?:的)?\s*阶乘", qs) or re.search(r"(\d+)\s*!", qs)
+    # 负号/小数必须显式捕获：否则 "-5的阶乘" 会吞掉负号答成 120（错误数学答案比拒答更糟）
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*(?:的)?\s*阶乘", qs) or re.search(r"([+-]?\d+(?:\.\d+)?)\s*!", qs)
     if m:
-        n = int(m.group(1))
-        if n < 0 or n > 500:
-            return None
+        nf = float(m.group(1))
+        if not nf.is_integer() or nf < 0 or nf > 500:
+            return None  # 负数/非整数阶乘未定义，宁可拒答不给错误答案
+        n = int(nf)
         val = math.factorial(n)
         reply = "【内置计算 · 阶乘】%d! = %d。\n答案：**%d**" % (n, val, val)
         return _calc_pack("factorial", "%d 的阶乘" % n, reply,
                           ["内置数学求解器", "math.factorial"], {"kind": "factorial", "n": n, "answer": val})
-    m = re.search(r"(\d+(?:\.\d+)?)\s*的\s*(\d+)\s*次(?:方|幂)", qs)
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*的\s*([+-]?\d+)\s*次(?:方|幂)", qs)
     if m:
         a = float(m.group(1)) if "." in m.group(1) else int(m.group(1))
         b = int(m.group(2))
-        if b > 100 or abs(a) > 10 ** 6:
+        if abs(b) > 100 or abs(a) > 10 ** 6:
             return None
         val = a ** b
         if isinstance(val, float) and val.is_integer():
@@ -2556,17 +2577,10 @@ def _calc_fact_pow(qs):
         reply = "【内置计算 · 乘方】%s 的 %d 次方 = %s。\n答案：**%s**" % (m.group(1), b, val, val)
         return _calc_pack("power", "%s 的 %d 次方" % (m.group(1), b), reply,
                           ["内置数学求解器", "精确乘方"], {"kind": "power", "base": a, "exp": b, "answer": val})
-    m = re.search(r"(\d+(?:\.\d+)?)\s*的\s*(平方|立方)", qs)
-    if m:
-        a = float(m.group(1)) if "." in m.group(1) else int(m.group(1))
-        e = 2 if m.group(2) == "平方" else 3
-        val = a ** e
-        if isinstance(val, float) and val.is_integer():
-            val = int(val)
-        reply = "【内置计算 · 乘方】%s 的%s = %s。\n答案：**%s**" % (m.group(1), m.group(2), val, val)
-        return _calc_pack("power", "%s 的%s" % (m.group(1), m.group(2)), reply,
-                          ["内置数学求解器", "精确乘方"], {"kind": "power", "base": a, "exp": e, "answer": val})
-    m = re.search(r"(?:根号|√|sqrt)\s*\(?\s*(\d+(?:\.\d+)?)\s*\)?", qs, re.I)
+    # 平方根必须先于平方判定：「4的平方根」不能被「的平方」截胡答成 16
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*的\s*(?:算术)?平方根", qs)
+    if not m:
+        m = re.search(r"(?:根号|√|sqrt)\s*\(?\s*([+-]?\d+(?:\.\d+)?)\s*\)?", qs, re.I)
     if m:
         x = float(m.group(1))
         if x < 0:
@@ -2585,6 +2599,17 @@ def _calc_fact_pow(qs):
         return _calc_pack("sqrt", "√%s" % m.group(1), reply,
                           ["内置数学求解器", "math.sqrt"],
                           {"kind": "sqrt", "x": x, "answer": val})
+        return None
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*的\s*(平方|立方)(?!根)", qs)
+    if m:
+        a = float(m.group(1)) if "." in m.group(1) else int(m.group(1))
+        e = 2 if m.group(2) == "平方" else 3
+        val = a ** e
+        if isinstance(val, float) and val.is_integer():
+            val = int(val)
+        reply = "【内置计算 · 乘方】%s 的%s = %s。\n答案：**%s**" % (m.group(1), m.group(2), val, val)
+        return _calc_pack("power", "%s 的%s" % (m.group(1), m.group(2)), reply,
+                          ["内置数学求解器", "精确乘方"], {"kind": "power", "base": a, "exp": e, "answer": val})
     return None
 
 
@@ -2650,7 +2675,9 @@ def _calc_arith(qs):
     val = _safe_arith(s.replace("^", "**"))
     if val is None:
         return None
-    reply = "【内置计算 · 四则运算】%s = %s（按运算符优先级精确计算 ✓）。\n答案：**%s**" % (s, val, val)
+    # 浮点伪影不进展示（0.1+0.2 显示 0.3 而非 0.30000000000000004）；answer 保留原值
+    disp = val if isinstance(val, int) else float(format(val, ".12g"))
+    reply = "【内置计算 · 四则运算】%s = %s（按运算符优先级精确计算 ✓）。\n答案：**%s**" % (s, disp, disp)
     return _calc_pack("arith", "算式 %s" % s, reply,
                       ["内置数学求解器", "受限 AST 求值"], {"kind": "arith", "expr": s, "answer": val})
 
@@ -3166,16 +3193,17 @@ class VectorKB:
         self.neural = None
         self.intent = None
 
-    def enable_neural(self, path=None):
+    def enable_neural(self, path=None, intent_path=None):
         """挂载神经向量层（P1）：启用后 `_vec_search` 改用预训练句向量打分，词表/倒排/覆盖率仍复用本库。
         意图 exemplar 库（若存在）随之自动挂载：近邻分类复用本库切词 trie 与神经词表，需 --no-intent 显式关闭。"""
         p = pathlib.Path(path) if path else NEURAL_PATH
         if not p.exists():
             return False
         self.neural = NeuralKB(p)
-        if INTENT_PATH.exists():
+        ipath = pathlib.Path(intent_path) if intent_path else INTENT_PATH
+        if ipath.exists():
             try:
-                self.intent = IntentKB(INTENT_PATH)
+                self.intent = IntentKB(ipath)
             except Exception:
                 self.intent = None
         return True
@@ -3201,7 +3229,12 @@ class VectorKB:
         return self._vocab, self._trie
 
     def titles_for(self, con):
-        key = id(con)
+        # 缓存键用主库文件路径而非 id(con)：连接地址复用（gc 后新建连接拿到同地址）会串库缓存
+        try:
+            dbp = next((r[2] for r in con.execute("PRAGMA database_list") if r[1] == "main"), "")
+        except Exception:
+            dbp = ""
+        key = (dbp,)  # :memory: 库路径为空串，跨库串缓存仅限内存库且 count 校验兜底，可接受
         n = con.execute("SELECT count(*) FROM terms").fetchone()[0]
         hit = self._titles.get(key)
         if hit is not None and hit[0] == n:
@@ -3217,13 +3250,13 @@ class VectorKB:
             pass
 
 
-def open_vector(path=None, neural=False, neural_path=None):
+def open_vector(path=None, neural=False, neural_path=None, intent_path=None):
     p = pathlib.Path(path) if path else VECTOR_PATH
     if not p.exists():
         return None
     vkb = VectorKB(p)
     if neural:
-        vkb.enable_neural(neural_path)
+        vkb.enable_neural(neural_path, intent_path=intent_path)
     return vkb
 
 
@@ -3855,13 +3888,6 @@ def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.1
                        replaced={"title": ctitle, "score": round(cscore, 3)}, intent_hint=hint)
 
 
-# ---------------- 多轮会话上下文（主题跟踪 + 指代/省略追问解析） ----------------
-_CTX_CMP_ELLIPSIS_RE = re.compile(
-    r"^(?:和|与|跟|比)(?P<other>[^和与跟比]{1,12}?)(?:相比|比起来|比|相比起来)?"
-    r"(?:哪个|哪一个|谁)?(?:更|较)?(?P<dim>大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强)"
-)
-
-
 
 
 
@@ -3894,6 +3920,11 @@ def _ctx_clean(s):
     """会话改写用轻量清洗：NFKC + 去空白/标点，不做同音/同义归一（避免把「地球」改写成「的球」）。"""
     return PUNCT.sub("", unicodedata.normalize("NFKC", str(s or ""))).strip()
 
+
+_CTX_CMP_ELLIPSIS_RE = re.compile(
+    r"^(?:和|与|跟|比)(?P<other>[^和与跟比]{1,12}?)(?:相比|比起来|比|相比起来)?"
+    r"(?:哪个|哪一个|谁)?(?:更|较)?(?P<dim>大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强)"
+)
 
 def _ctx_resolve(q, topic):
     """按上文主题解析指代/省略/比较省略问句：返回 (改写后问句, kind)，无法解析返回 None。
@@ -4582,11 +4613,11 @@ function renderBatch(d, preview){
   let h = '';
   for(const it of d.items){
     const stTxt = preview ? '预览' : it.status;
-    h += '<div class="feedrow"><span><b>'+it.title+'</b>'+(it.domain?' <span class="tag">'+it.domain+'</span>':'')+
-      (it.warnings&&it.warnings.length?' <span class="err">'+it.warnings[0]+'</span>':'')+'</span>'+
-      '<span class="st-'+it.status+'">'+stTxt+'</span></div>';
+    h += '<div class="feedrow"><span><b>'+esc(it.title)+'</b>'+(it.domain?' <span class="tag">'+esc(it.domain)+'</span>':'')+
+      (it.warnings&&it.warnings.length?' <span class="err">'+esc(it.warnings[0])+'</span>':'')+'</span>'+
+      '<span class="st-'+esc(it.status)+'">'+esc(stTxt)+'</span></div>';
   }
-  if(d.skipped_lines && d.skipped_lines.length) h += '<div class="err" style="margin-top:8px">跳过行：'+d.skipped_lines.join('；')+'</div>';
+  if(d.skipped_lines && d.skipped_lines.length) h += '<div class="err" style="margin-top:8px">跳过行：'+esc(d.skipped_lines.join('；'))+'</div>';
   if(d.summary) h += '<div class="muted" style="margin-top:8px">合计：新增 '+d.summary.added+' · 更新 '+d.summary.updated+' · 跳过 '+d.summary.skipped+'</div>';
   el.innerHTML = h;
 }
@@ -4612,7 +4643,7 @@ document.getElementById('fbBtn').onclick = async () => {
 // —— 知识图谱 ——
 const GS = 680, GH = 480, CX = GS/2, CY = GH/2;
 const RADII = {1: 108, 2: 172, 3: 228};   // 各层半径（深度 3 时收窄防出界）
-function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function renderGraph(d){
   const wrap = document.getElementById('gsWrap');
   document.getElementById('gstat').textContent = '根词条「'+d.term+'」· '+d.nodes.length+' 节点 / '+d.edges.length+' 边 · 深度 '+d.depth;
@@ -4758,6 +4789,8 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
             n = int(self.headers.get("Content-Length") or 0)
             if n <= 0:
                 return {}
+            if n > 2 * 1024 * 1024:  # 2MB 上限：防止超大 body 长时间占用 DB_LOCK 阻塞全部请求
+                raise ValueError("body too large (max 2MB)")
             try:
                 obj = json.loads(self.rfile.read(n).decode("utf-8"))
             except Exception:
@@ -4950,12 +4983,18 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
                 sessions.reset(sid)
                 return self._send(200, {"ok": True, "session": sid, "reset": True})
             if p == "/api/feed":
+                ft = body.get("text")
+                if not isinstance(ft, str):
+                    return self._send(400, {"ok": False, "error": "text 必须为字符串"})
                 stats["feeds"] += 1
-                return self._send(200, feed(con, body.get("text", "")))
+                return self._send(200, feed(con, ft))
             if p == "/api/feed_batch":
                 # 批量投喂：逐条解析、逐条写入，回显 per-item 状态供管理页展示；
                 # preview=true 时仅解析回显（status=preview），不写库、不计投喂统计
-                text = str(body.get("text", ""))
+                text = body.get("text")
+                if not isinstance(text, str):
+                    return self._send(400, {"ok": False,
+                                            "error": "text 必须为字符串（JSON 数组请整体作为字符串传入）"})
                 source = str(body.get("source") or "批量导入")[:40]
                 preview = bool(body.get("preview"))
                 warns = []
@@ -4973,12 +5012,14 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
                 out, n_added, n_updated = [], 0, 0
                 for it in items:
                     single = json.dumps([it], ensure_ascii=False)
-                    r = feed(con, single, source=source)
+                    # rebuild_links=False：批量期间不逐条全量重建关系图，循环结束统一重建一次
+                    r = feed(con, single, source=source, rebuild_links=False)
                     st = "added" if r.get("added") else ("updated" if r.get("updated") else "skipped")
                     n_added += 1 if st == "added" else 0
                     n_updated += 1 if st == "updated" else 0
                     out.append({"title": it["title"], "domain": it.get("domain") or "",
                                 "status": st, "warnings": r.get("warnings", [])})
+                links_rebuild(con)
                 stats["feeds"] += 1
                 return self._send(200, {"ok": True, "items": out,
                                         "skipped_lines": warns[:10],
@@ -5248,9 +5289,11 @@ def main():
     ap.add_argument("--sessions-memory", action="store_true",
                     help="--serve 时改用进程内存会话（重启不保留，旧行为）")
     args = ap.parse_args()
+    # --intent-db 透传给 open_vector（原来改 cli 模块全局变量，vector 读的是 config 绑定，静默失效）
     if args.intent_db:
-        global INTENT_PATH
-        INTENT_PATH = pathlib.Path(args.intent_db)
+        ipath = pathlib.Path(args.intent_db)
+        if not ipath.exists():
+            raise SystemExit("意图库不存在: %s" % ipath)
     if args.selftest:
         selftest(); return
     db_path = pathlib.Path(args.db) if args.db else DB_PATH
@@ -5279,9 +5322,11 @@ def main():
             vp = pathlib.Path(args.vector)
             if not vp.exists():
                 raise SystemExit("向量语义库不存在: %s" % vp)
-            vector_kb = open_vector(vp, neural=args.neural, neural_path=args.neural_db)
+            vector_kb = open_vector(vp, neural=args.neural, neural_path=args.neural_db,
+                                    intent_path=args.intent_db if args.intent_db else None)
         else:
-            vector_kb = open_vector(VECTOR_PATH, neural=args.neural, neural_path=args.neural_db)
+            vector_kb = open_vector(VECTOR_PATH, neural=args.neural, neural_path=args.neural_db,
+                                    intent_path=args.intent_db if args.intent_db else None)
     if builtin_con is not None:
         print("内置知识库已加载: %s（%d 条，只读）" % (
             args.builtin or BUILTIN_PATH, builtin_con.execute("SELECT count(*) FROM terms").fetchone()[0]))
@@ -5353,9 +5398,15 @@ def main():
         else:
             spath = args.sessions_db or (pathlib.Path(db_path).parent / "sessions.sqlite3")
             sess_store = SqliteSessionStore(spath)
-        srv = ThreadingHTTPServer(("127.0.0.1", args.port),
-                                  make_handler(con, token, builtin_con, semantic_kb, vector_kb,
-                                               db_path=db_path, session_store=sess_store))
+        class _Srv(ThreadingHTTPServer):
+            # Windows 下 SO_REUSEADDR 允许同端口双绑静默成僵尸，禁掉
+            allow_reuse_address = False
+        try:
+            srv = _Srv(("127.0.0.1", args.port),
+                       make_handler(con, token, builtin_con, semantic_kb, vector_kb,
+                                    db_path=db_path, session_store=sess_store))
+        except OSError as e:
+            raise SystemExit("端口 %d 无法监听（%s）。可能已被其它实例占用，换 --port 试试" % (args.port, e))
         print("MiniBrain ready: http://127.0.0.1:%d/?token=%s" % (args.port, token), flush=True)
         print("API 需携带 X-Token: %s" % token, flush=True)
         if not args.sessions_memory:

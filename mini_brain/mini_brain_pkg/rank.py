@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .config import ATOMIC_SUFFIX, NUMERIC_RE, _CJK_RE, _SINGLE_STOP
 from .guard import _core_mismatch, _field, _kw_match, _numeric_conflict, _ordinal_conflict, _ordinal_suffix_conflict, _residue_conflict, _source_bonus, _suffix_number_conflict, _version_conflict
 from .kb import _text_bigrams, bigrams, ngram_tokens
-from .normalize import normalize, plain_norm
+from .normalize import _parse_valid_date, normalize, plain_norm
 
 
 def score_term(q, row, bm25_bonus=0.0):
@@ -141,23 +141,6 @@ def score_term(q, row, bm25_bonus=0.0):
             reasons.append("该条目标注已过期(%s)：得分×0.6" % vu[:10])
     return min(1.0, max(0.0, s)), reasons
 
-
-def _parse_valid_date(s):
-    """解析 valid_from/valid_until 的日期（YYYY-MM-DD [HH:MM[:SS]] 或 ISO 日期）；
-    valid_until 视为「有效期截止到该日 23:59:59」，返回 Unix 时间戳；解析失败返回 None。"""
-    s = str(s or "").strip()
-    if not s:
-        return None
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
-        try:
-            st = time.strptime(s[:19].strip(), fmt)
-        except ValueError:
-            continue
-        ts = time.mktime(st)
-        if fmt == "%Y-%m-%d":
-            ts += 86399  # 纯日期：截止到当天 23:59:59
-        return ts
-    return None
 
 
 def fts_candidates(con, qn, limit=200):

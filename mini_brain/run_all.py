@@ -37,6 +37,7 @@ FULL = CORE + [
     "qa_fix_verify.py",
     "synthetic_chain_suite.py",
     "batch3_verify.py",
+    "scan_fix_verify.py",
 ]
 
 
@@ -72,8 +73,14 @@ def main():
             rows.append((name, "MISSING", 0, 0, 0.0))
             continue
         t0 = time.perf_counter()
-        r = subprocess.run([sys.executable, str(p)], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=600)
+        try:
+            r = subprocess.run([sys.executable, str(p)], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=600)
+        except subprocess.TimeoutExpired:
+            dt = time.perf_counter() - t0
+            rows.append((name, "FAIL", 0, 0, dt))
+            print("  %-32s %-6s pass=%-4s fail=%-3s %5.1fs%s" % (name, "TIMEOUT", 0, 0, dt, ""))
+            continue
         dt = time.perf_counter() - t0
         out = (r.stdout or "") + (r.stderr or "")
         passed, failed = parse_result(out)

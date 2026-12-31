@@ -23,7 +23,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .config import ATOMIC_SUFFIX, CAUSAL_SEED_PATH, FEATURE_HINT
 from .guard import _field
-from .normalize import plain_norm
+from .normalize import _parse_valid_date, plain_norm
 
 
 def bigrams(s):
@@ -774,7 +774,11 @@ def parse_feed(text, warnings=None):
         try:
             arr = json.loads(raw)
         except json.JSONDecodeError:
-            arr = None
+            warn.append("输入以 [ 开头但不是合法 JSON 数组，已全部跳过（请检查格式）")
+            return []
+        if not isinstance(arr, list):
+            warn.append("输入 JSON 顶层不是数组，已全部跳过")
+            return []
         if isinstance(arr, list):
             out = []
             for idx, item in enumerate(arr):
@@ -839,8 +843,14 @@ def parse_feed(text, warnings=None):
         # 行内保鲜字段：有效至:2027-12-31 / 置信:0.8（与 JSON 投喂字段对齐）
         vm = re.search(r"(?:有效至|有效期至|有效期)\s*[:：]\s*(\d{4}-\d{2}-\d{2})", definition)
         valid_until = vm.group(1) if vm else ""
-        cm = re.search(r"(?:置信|置信度|可信度)\s*[:：]\s*(0?\.\d+|[01](?:\.0+)?)\b", definition)
-        confidence = float(cm.group(1)) if cm else 1.0
+        cm = re.search(r"(?:置信|置信度|可信度)\s*[:：]\s*(\d+(?:\.\d+)?)", definition)
+        if cm:
+            confidence = float(cm.group(1))
+            if not 0.0 <= confidence <= 1.0:
+                warn.append("第 %d 行 置信 %g 超出 [0,1]，已截断" % (lineno, confidence))
+                confidence = min(max(confidence, 0.0), 1.0)
+        else:
+            confidence = 1.0
         out.append({"title": title, "domain": "自定义资料", "keywords": keywords,
                     "aliases": aliases, "definition": definition,
                     "features": features, "source": "用户导入",
@@ -870,7 +880,8 @@ def _atomic_entries(item):
             "version": str(item.get("version") or ""),
             "valid_from": str(item.get("valid_from") or ""),
             "valid_until": str(item.get("valid_until") or ""),
-            "confidence": float(item.get("confidence") or 1.0),
+            "confidence": (1.0 if item.get("confidence") in (None, "")
+                         else min(max(float(item["confidence"]), 0.0), 1.0)),
         })
     return out
 
@@ -890,7 +901,7 @@ def _delete_term_rows(con, tid):
     con.execute("DELETE FROM term_links WHERE src_id=? OR dst_id=?", (tid, tid))
 
 
-def feed(con, text, source="用户导入", atomic=False):
+def feed(con, text, source="用户导入", atomic=False, rebuild_links=True):
     pre_warnings = []
     items = parse_feed(text, pre_warnings)
     wanted_atomic = set()
@@ -912,7 +923,13 @@ def feed(con, text, source="用户导入", atomic=False):
         ver = str(it.get("version") or "")
         valid_from = str(it.get("valid_from") or "")
         valid_until = str(it.get("valid_until") or "")
-        conf = float(it.get("confidence") or 1.0)
+        if valid_until and _parse_valid_date(valid_until) is None:
+            warnings.append("词条「%s」的 valid_until 非法（%s），已视为永不过期" % (it["title"], valid_until[:20]))
+        raw_conf = it.get("confidence")
+        conf = 1.0 if raw_conf in (None, "") else float(raw_conf)
+        if not 0.0 <= conf <= 1.0:
+            warnings.append("词条「%s」的 confidence=%g 超出 [0,1]，已截断" % (it["title"], conf))
+            conf = min(max(conf, 0.0), 1.0)
         try:
             cur = con.execute(
                 "INSERT INTO terms(title,domain,keywords,aliases,definition,features,source,"
@@ -967,7 +984,8 @@ def feed(con, text, source="用户导入", atomic=False):
         fts_maintain(con)
     # 词条有增改删才重建关系图；纯幂等重放不触碰 term_links
     if added or updated or removed:
-        links_rebuild(con)
+        if rebuild_links:
+            links_rebuild(con)
     res = {"ok": True, "added": added, "updated": updated,
            "total": con.execute("SELECT count(*) FROM terms").fetchone()[0],
            "warnings": warnings[:10]}

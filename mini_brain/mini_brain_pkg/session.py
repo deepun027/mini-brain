@@ -55,6 +55,11 @@ def _ctx_clean(s):
     return PUNCT.sub("", unicodedata.normalize("NFKC", str(s or ""))).strip()
 
 
+_CTX_CMP_ELLIPSIS_RE = re.compile(
+    r"^(?:和|与|跟|比)(?P<other>[^和与跟比]{1,12}?)(?:相比|比起来|比|相比起来)?"
+    r"(?:哪个|哪一个|谁)?(?:更|较)?(?P<dim>大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强)"
+)
+
 def _ctx_resolve(q, topic):
     """按上文主题解析指代/省略/比较省略问句：返回 (改写后问句, kind)，无法解析返回 None。
     保守原则：只有句子出现指代词，或去掉功能词后不剩实词（纯省略追问），或比较省略（和X比哪个…）才改写，
