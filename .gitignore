@@ -28,3 +28,4 @@ build_topics.py
 z_hive_training_eval.md
 mini_brain/_zpak_read.py
 mini_brain/feed_zhive_assets.py
+*.sqlite3.tmp
