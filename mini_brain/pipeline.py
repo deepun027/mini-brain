@@ -69,12 +69,31 @@ def main():
     ap.add_argument("--skip-semantic", action="store_true", help="跳过语义层重建")
     ap.add_argument("--skip-vector", action="store_true", help="跳过向量层重建")
     ap.add_argument("--skip-neural", action="store_true", help="跳过神经向量层增量")
+    ap.add_argument("--skip-revalidate", action="store_true", help="跳过投喂前的保鲜巡检")
     ap.add_argument("--neural-full", action="store_true",
                     help="神经向量层强制全量重建（默认增量；换模型或首次建 thash 基线时用）")
     args = ap.parse_args()
 
     t_all = time.perf_counter()
     summary = {"steps": []}
+
+    # 0) 保鲜巡检（差距6）：投喂/重建前先扫过期与低置信词条，计数进汇总
+    if not args.skip_revalidate:
+        try:
+            import revalidate
+            rep = revalidate.scan(args.db)
+            summary["revalidate"] = {"counts": rep["counts"],
+                                     "expired_titles": [x["title"] for x in rep["expired"]][:20],
+                                     "low_conf_titles": [x["title"] for x in rep["low_conf"]][:20]}
+            summary["steps"].append("revalidate")
+            c = rep["counts"]
+            print("[revalidate] 过期 %d / 低置信 %d / 可重抓 %d（共 %d 条）"
+                  % (c["expired"], c["low_conf"], c["refreshable"], c["total"]), flush=True)
+            if c["expired"]:
+                print("[revalidate] 过期词条示例：%s（运行 revalidate.py --report 查看全量）"
+                      % "、".join(x["title"] for x in rep["expired"][:5]), flush=True)
+        except Exception as e:
+            summary["revalidate"] = {"error": str(e)[:160]}
 
     # 1) 投喂（可选）
     if args.feed or args.feed_file:

@@ -25,7 +25,8 @@ mini_brain/
   build_vector_kb.py     # 构建向量语义层 data/vector_kb.sqlite3（构建期需 numpy/scipy）
   build_neural_kb.py     # 构建神经向量层 data/neural_kb.sqlite3（构建期需 torch/transformers；支持 --incremental）
   build_intent_kb.py     # 构建意图 exemplar 库 data/intent_kb.sqlite3（问式词表 + 模板均值池化）
-  pipeline.py            # 一键知识流水线：投喂 → 语义层 → 向量层 → 神经层（增量）→ 汇总/保鲜提示
+  pipeline.py            # 一键知识流水线：保鲜巡检 → 投喂 → 语义层 → 向量层 → 神经层（增量）→ 汇总
+  revalidate.py          # 知识保鲜巡检：过期/低置信清单 + URL 重抓 diff 降置信（纯标准库）
   llm_bridge.py          # LLM 生成桥接：MiniBrain 做检索/拒答/证据，LLM 只组织语言（纯标准库）
   causal_seeds.json      # 人工校订的跨词条因果边（附原文证据句，重建不丢）
   feed_docs.py           # 把研习资料抽成结构化词条
@@ -45,6 +46,8 @@ mini_brain/
     p0p1p2_verify.py               # 多步规划 + 神经向量 + LLM 桥接验收 55 项
     intent_verify.py               # 意图近邻分类验收 36 项
     pipeline_verify.py             # 一键流水线 + 神经层增量验收
+    session_persist_verify.py      # 会话持久化验收 23 项（重启恢复/TTL/并发/HTTP 端到端）
+    freshness_verify.py            # 知识保鲜验收 25 项（过期降权/巡检/重抓/集成）
     web_feed_exp.py                # 联网搜索 → 结构化投喂 → 95 问前后对比
     各层配套 *_report.md / p0_facts_compare.md / p1_causal.md / p2_multihop.md 等
 ```
@@ -68,7 +71,8 @@ python build_vector_kb.py                       # 重建向量层（约 26 s）
 python build_neural_kb.py --force               # 重建神经向量层（约 25 min CPU）
 python build_neural_kb.py --incremental         # 神经层增量重建（只编码正文变化的篇目与新词条，秒级）
 python build_intent_kb.py                       # 重建意图 exemplar 库（需神经库；约 11 s）
-python pipeline.py --feed-file 知识.txt          # 一键流水线：投喂 → 语义/向量/神经（增量）→ 汇总
+python pipeline.py --feed-file 知识.txt          # 一键流水线：保鲜巡检 → 投喂 → 语义/向量/神经（增量）→ 汇总
+python revalidate.py                             # 保鲜巡检：过期/低置信清单（--refresh 重抓 URL 来源 diff 降置信）
 python mini_brain.py --neural --intent "圆规是干嘛用的"   # 意图分类调试：输出近邻意图与分数
 ```
 
@@ -102,7 +106,9 @@ python mini_brain.py --neural --intent "圆规是干嘛用的"   # 意图分类�
 
 ### 多轮会话上下文
 
-`ask(..., session=Session)` 为多轮入口（`session=None` 完全旧行为）。`Session` 记录最近 12 轮与当前主题（比较聚合/计算/拒答不覆盖主题），`SessionStore` 进程内 LRU(256) 线程安全。`_ctx_resolve` 只做三类保守改写：指代（`它有什么特征`→`火星有什么特征`）、纯省略追问（`为什么`）、比较省略（`和地球比哪个大`）；轻量清洗不做同音归一。命中附 `context{kind,from,resolved,topic,turn}`。会话只存内存，不写库。
+`ask(..., session=Session)` 为多轮入口（`session=None` 完全旧行为）。`Session` 记录最近 12 轮与当前主题（比较聚合/计算/拒答不覆盖主题），`_ctx_resolve` 只做三类保守改写：指代（`它有什么特征`→`火星有什么特征`）、纯省略追问（`为什么`）、比较省略（`和地球比哪个大`）；轻量清洗不做同音归一。命中附 `context{kind,from,resolved,topic,turn}`。
+
+**会话持久化（差距4）**：`--serve` 默认使用 `SqliteSessionStore`（主库同目录 `sessions.sqlite3`，WAL + 7 天 TTL 自动清理 + 进程内 LRU 热缓存），每次回答写入落盘，**服务重启后按 sid 自动恢复历史与主题、上下文续问无缝衔接**；库文件跟随 `--db` 隔离，多服务互不串台。`--sessions-memory` 回退进程内 LRU（旧行为），`--sessions-db` 自定义路径。接口不变（`POST /api/ask` 带 `session`、`GET /api/session`、`POST /api/session/reset`）；`/api/status` 增 `sessions_backend`。
 
 ### P0 · 多步问答规划
 
@@ -122,7 +128,14 @@ MiniBrain 做检索/拒答/证据，LLM 只组织语言。`TOOL_SCHEMA` 提供 O
 
 ### 一键知识流水线（`pipeline.py`）
 
-`python pipeline.py --feed-file 知识.txt` 一条命令完成：投喂（幂等）→ 语义层重建 → 向量层重建 → 神经层**增量**重建 → 意图库同步 → 汇总（各库词条数/大小/mtime + 主库比参考库新时的 stale 提示，`/api/status` 同步暴露 `stale`）。神经层增量：`docs` 表存正文 md5（`thash`），`--incremental` 只重编码正文变化的篇目与新词条（词义不随语料变化，旧词向量直接沿用），投喂少量词条时从全量 25 min 降到秒级；旧库缺 `thash` 列时自动退回全量建立基线。
+`python pipeline.py --feed-file 知识.txt` 一条命令完成：**保鲜巡检（revalidate 扫过期/低置信，计数进汇总）** → 投喂（幂等）→ 语义层重建 → 向量层重建 → 神经层**增量**重建 → 意图库同步 → 汇总（各库词条数/大小/mtime + 主库比参考库新时的 stale 提示，`/api/status` 同步暴露 `stale`）。神经层增量：`docs` 表存正文 md5（`thash`），`--incremental` 只重编码正文变化的篇目与新词条（词义不随语料变化，旧词向量直接沿用），投喂少量词条时从全量 25 min 降到秒级；旧库缺 `thash` 列时自动退回全量建立基线。
+
+### 知识保鲜（`revalidate.py`，差距6）
+
+- **过期降权**：词条支持 `valid_until`（投喂 JSON 字段，纯日期视为截止当天 23:59:59）。`score_term` 对已过期词条整体 **×0.6** 并在证据里标注「该条目标注已过期(日期)：得分×0.6」——仍可命中但会被新词条挤出，弱命中会因此过不了阈值拒答；不删除、由人工复核后续期或下线。
+- **巡检清单**：`python revalidate.py`（或 `revalidate.py --out report.json`）扫描过期（valid_until 已过）与低置信（confidence < 0.5）词条，输出 JSON 报告；pipeline 每次投喂前自动先跑一遍并把计数带进流水线汇总。
+- **重抓 diff**：`python revalidate.py --refresh` 对 source 为 URL 的词条重抓原页（urllib，多编码兜底），旧定义/特征 6-gram 覆盖率 < 0.5 判为「正文已变化」→ confidence 降为 max(0.3, 旧值×0.8) 并记录变更；未变化记 ok，抓取失败列入 failed。
+- `/api/status` 增 `expired_terms`（主库+内置库过期词条计数）。
 
 ### 安全
 
@@ -145,6 +158,8 @@ AST 白名单沙盒（禁 Import/Attribute/While/递归，步数熔断）；服�
 | P0+P1+P2 最小验证 | `p0p1p2_verify.py` 55/55 PASS（规划 21 / 神经向量 19 / LLM 桥接 15）；`--neural` 词典库描述式 9/9、完形 95→96、单问约 83 ms；P0 多步规划与不误拆负例全过；P2 mock LLM 忠实回答通过 grounding、幻觉被拦截、拒答不调用 LLM |
 | 意图近邻分类（2026-12-31） | `intent_verify.py` 36/36 PASS；31 个分类问句 31/31（cos 0.79–1.0，噪声全回退正则）；口语化用途问法 6/6 命中内置库（旧链路拒答）；伪造专名负例/计算/因果/多步规划路由零变化；单次分类约 11 ms；意图层启用下 `p0p1p2_verify.py` 仍 55/55 |
 | 一键流水线 + 神经层增量（2026-12-31） | `pipeline_verify.py` 25/25 PASS；docs 表 thash 基线建立后，无变化增量逐字节一致（inc_new=0）、投喂 1 条增量 +1 篇耗时 19 s（inc_new=1）、删除后回落（inc_dropped=1）；pipeline 全量刷新端到端（semantic+vector+neural 增量+intent）后 `/api/status` stale 全 False；增量把全量 25 min 降到秒级 |
+| 会话持久化（2026-12-31） | `session_persist_verify.py` 23/23 PASS；重启恢复历史/主题/上下文续问、TTL 7 天即时失效、6 线程并发写完整、跨进程 HTTP 重启恢复端到端；内存后端与 `session=None` 行为零变化 |
+| 知识保鲜（2026-12-31） | `freshness_verify.py` 25/25 PASS；过期词条 ×0.6 降权并显式标注、截止当天 23:59:59 边界、revalidate 巡检过期/低置信清单、URL 重抓 diff 降置信（下限 0.3）、pipeline 汇总集成、feed 幂等不受影响 |
 
 ## 说明与已知边界
 
@@ -152,7 +167,8 @@ AST 白名单沙盒（禁 Import/Attribute/While/递归，步数熔断）；服�
 - **数据文件不入 Git**：`data/*.sqlite3`（内置/语义/向量/神经/主库/词典库）、`data/cache/` 均在 `.gitignore`，请按对应 `build_*.py` / `feed_*.py` 自行构建。构建期依赖见各脚本头部注释（`build_vector_kb.py`、`build_neural_kb.py` 会自动切到 `MB_VEC_PY` / `MB_NEURAL_PY` 指定解释器或本地 Z-Hive 运行时），运行期一律只用标准库。
 - 投喂新词条后需重跑对应构建脚本刷新语义/向量/神经参考库。
 - 词典域（中文维基词典 / HiveLexicon，如 5398 词典库）只做字词检索：保留 facts 抽取，**不建因果边与提及图、不做 compare/因果/多跳**；单字查询用 SQL `LIKE` 预筛 + 精确复核。
-- 多轮会话只存进程内存（重启即清空），主题只追踪最近一个词条实体；`compare` 仍只在主库域生效。
+- 多轮会话默认 SQLite 持久化（`--sessions-memory` 回退内存）；主题只追踪最近一个词条实体；`compare` 仍只在主库域生效。
+- 保鲜是保守策略：过期词条降权标注而非删除，`valid_until` 为空即永不过期；`--refresh` 的重抓比对是 6-gram 覆盖率启发式，不是完整的事实一致性校验；URL 词条变更后仍需人工确认。
 - P0 多步规划只做保守触发；部分命中时未命中子步显式提示、不编造。P2 grounding 是轻量校验（数字 + 引号专名），不是完整事实核验/蕴含判定。
 - 意图层同样不入 Git（`data/intent_kb.sqlite3`），重建见 `build_intent_kb.py`（构建期需 torch 编码问式词表，自动切运行时；运行期纯查表）；随 `--neural` 自动挂载，`--no-intent` 可关闭。正则永远优先：意图近邻只在正则没覆盖/误判时按阈值补位，放行内置残余的判定要求残余为纯问式词，含真实内容词一律拦截（防伪造专名）。
 - 投喂新词条后参考库会过期：`/api/status` 的 `stale` 字段标记主库比向量/神经库新的情况；用 `pipeline.py` 一条命令刷新全部参考库（神经层增量，秒级）。换模型或首次建立 thash 基线时用 `--neural-full`（或 `build_neural_kb.py --force`）。

@@ -353,6 +353,7 @@ def init_db(path):
         con.execute("ALTER TABLE terms ADD COLUMN aliases TEXT NOT NULL DEFAULT ''")
     for col, ddl in (("version", "TEXT NOT NULL DEFAULT ''"),
                      ("valid_from", "TEXT NOT NULL DEFAULT ''"),
+                     ("valid_until", "TEXT NOT NULL DEFAULT ''"),
                      ("confidence", "REAL NOT NULL DEFAULT 1.0")):
         if col not in cols:
             con.execute("ALTER TABLE terms ADD COLUMN %s %s" % (col, ddl))
@@ -1026,6 +1027,7 @@ def parse_feed(text, warnings=None):
                     "source": str(item.get("source") or "用户导入").strip(),
                     "version": str(item.get("version") or "").strip(),
                     "valid_from": str(item.get("valid_from") or "").strip(),
+                    "valid_until": str(item.get("valid_until") or "").strip(),
                     "confidence": confidence,
                 })
             return out
@@ -1121,13 +1123,14 @@ def feed(con, text, source="用户导入", atomic=False):
         it["source"] = source
         ver = str(it.get("version") or "")
         valid_from = str(it.get("valid_from") or "")
+        valid_until = str(it.get("valid_until") or "")
         conf = float(it.get("confidence") or 1.0)
         try:
             cur = con.execute(
                 "INSERT INTO terms(title,domain,keywords,aliases,definition,features,source,"
-                "version,valid_from,confidence,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "version,valid_from,valid_until,confidence,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (it["title"], it["domain"], it["keywords"], it["aliases"], it["definition"],
-                 it["features"], it["source"], ver, valid_from, conf, now),
+                 it["features"], it["source"], ver, valid_from, valid_until, conf, now),
             )
             fts_upsert(con, cur.lastrowid, it)
             facts_upsert(con, cur.lastrowid, it)
@@ -1139,14 +1142,15 @@ def feed(con, text, source="用户导入", atomic=False):
                 ("domain", it["domain"]), ("keywords", it["keywords"]),
                 ("aliases", it["aliases"]), ("definition", it["definition"]),
                 ("features", it["features"]), ("source", it["source"]),
-                ("version", ver), ("valid_from", valid_from), ("confidence", conf)))
+                ("version", ver), ("valid_from", valid_from),
+                ("valid_until", valid_until), ("confidence", conf)))
             if same:
                 continue  # 内容未变：跳过 UPDATE 与 FTS 重写，严格物理幂等
             con.execute(
                 "UPDATE terms SET domain=?,definition=?,keywords=?,aliases=?,features=?,source=?,"
-                "version=?,valid_from=?,confidence=?,created_at=? WHERE title=?",
+                "version=?,valid_from=?,valid_until=?,confidence=?,created_at=? WHERE title=?",
                 (it["domain"], it["definition"], it["keywords"], it["aliases"],
-                 it["features"], it["source"], ver, valid_from, conf, now, it["title"]),
+                 it["features"], it["source"], ver, valid_from, valid_until, conf, now, it["title"]),
             )
             fts_upsert(con, old["id"], it)
             facts_upsert(con, old["id"], it)
@@ -1284,7 +1288,37 @@ def score_term(q, row, bm25_bonus=0.0):
         # 标题被加编号后缀、或问句以「X号」指另一代实体：无论其它项如何叠加都不得过阈值
         s = min(s, 0.30)
         reasons.append("编号后缀冲突：按未知实体拒答")
+    vu = ""
+    try:
+        vu = str(_field(row, "valid_until") or "")
+    except Exception:
+        vu = ""
+    if vu:
+        exp_ts = _parse_valid_date(vu)
+        if exp_ts is not None and time.time() > exp_ts:
+            # 知识保鲜：过有效期（valid_until 当天 24 点前仍有效）的词条整体降权并显式标注，
+            # 仍可命中但会被内置/新词条挤出，回复的证据里可见「已过期」提示
+            s *= 0.6
+            reasons.append("该条目标注已过期(%s)：得分×0.6" % vu[:10])
     return min(1.0, max(0.0, s)), reasons
+
+
+def _parse_valid_date(s):
+    """解析 valid_from/valid_until 的日期（YYYY-MM-DD [HH:MM[:SS]] 或 ISO 日期）；
+    valid_until 视为「有效期截止到该日 23:59:59」，返回 Unix 时间戳；解析失败返回 None。"""
+    s = str(s or "").strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            st = time.strptime(s[:19].strip(), fmt)
+        except ValueError:
+            continue
+        ts = time.mktime(st)
+        if fmt == "%Y-%m-%d":
+            ts += 86399  # 纯日期：截止到当天 23:59:59
+        return ts
+    return None
 
 
 def fts_candidates(con, qn, limit=200):
@@ -4211,6 +4245,139 @@ class SessionStore:
             return len(self._sessions)
 
 
+class PersistSession(Session):
+    """带落盘钩子的会话：每次 add 后把最新轮次写回存储（配合 SqliteSessionStore）。"""
+
+    __slots__ = ("_store",)
+
+    def __init__(self, sid):
+        super().__init__(sid)
+        self._store = None
+
+    def add(self, query, res, resolved_query=None, ctx=None):
+        n = super().add(query, res, resolved_query=resolved_query, ctx=ctx)
+        if self._store is not None:
+            try:
+                self._store.save(self)
+            except Exception:
+                pass  # 落盘失败不阻断问答（下次 add 会重试）
+        return n
+
+
+class SqliteSessionStore:
+    """SQLite 持久化会话表（差距4）：WAL + 7 天 TTL 自动清理 + 进程内 LRU 热缓存，
+    服务重启后按 sid 自动恢复历史。接口与 SessionStore 一致（get/history/reset/count），可无缝替换。
+    库文件放在主库同目录（--db 指定其它库时随之隔离），多服务互不串台。"""
+
+    _GC_INTERVAL = 300.0  # 过期清理间隔（秒）
+
+    def __init__(self, path=None, ttl_days=7.0, max_sessions=_MB_SESSION_MAX):
+        p = pathlib.Path(path) if path else (DATA / "sessions.sqlite3")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        self.path = p
+        self.ttl = float(ttl_days) * 86400.0
+        self.max_sessions = max_sessions
+        self._lock = threading.RLock()
+        self._cache = {}          # sid -> PersistSession（仅热会话，LRU 上限内）
+        self._last_gc = 0.0
+        self.con = sqlite3.connect(str(p), check_same_thread=False)
+        self.con.execute("PRAGMA journal_mode=WAL")
+        self.con.execute("PRAGMA busy_timeout=3000")
+        self.con.execute(
+            "CREATE TABLE IF NOT EXISTS sessions("
+            "sid TEXT PRIMARY KEY, topic TEXT NOT NULL DEFAULT '',"
+            "created_at REAL NOT NULL, updated_at REAL NOT NULL, payload TEXT NOT NULL)")
+        self.con.execute("CREATE INDEX IF NOT EXISTS idx_sess_upd ON sessions(updated_at)")
+        self.con.commit()
+        self._gc(force=True)
+
+    def _row_to_session(self, sid, row):
+        s = PersistSession(sid)
+        s._store = self
+        s.created_at = float(row[2])
+        s.updated_at = float(row[3])
+        s.topic = str(row[1] or "")
+        try:
+            pl = json.loads(row[4])
+            s.turns = [dict(t) for t in (pl.get("turns") or [])]
+        except Exception:
+            s.turns = []
+        for i, t in enumerate(s.turns, 1):
+            t["n"] = i
+        return s
+
+    def get(self, sid, create=True):
+        sid = str(sid)
+        with self._lock:
+            s = self._cache.pop(sid, None)
+            if s is not None and time.time() - s.updated_at > self.ttl:
+                s = None  # 缓存中的会话也已过 TTL：立即失效
+            if s is None:
+                row = self.con.execute(
+                    "SELECT sid,topic,created_at,updated_at,payload FROM sessions WHERE sid=?",
+                    (sid,)).fetchone()
+                if row is not None:
+                    if float(row[3]) < time.time() - self.ttl:
+                        row = None  # 落盘行已过 TTL：视为不存在（gc 周期内即失效）
+                    else:
+                        s = self._row_to_session(sid, row)
+            if s is None:
+                if not create:
+                    return None
+                s = PersistSession(sid)
+                s._store = self
+            self._cache[sid] = s
+            while len(self._cache) > self.max_sessions:
+                self._cache.pop(next(iter(self._cache)))
+            self._gc()
+            return s
+
+    def save(self, s):
+        payload = json.dumps({"turns": s.turns}, ensure_ascii=False)
+        with self._lock:
+            self.con.execute(
+                "INSERT INTO sessions(sid,topic,created_at,updated_at,payload) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(sid) DO UPDATE SET topic=excluded.topic,created_at=excluded.created_at,"
+                "updated_at=excluded.updated_at,payload=excluded.payload",
+                (s.sid, s.topic, s.created_at, s.updated_at, payload))
+            self.con.commit()
+
+    def history(self, sid):
+        s = self.get(sid, create=False)
+        return s.history() if s is not None else []
+
+    def reset(self, sid):
+        sid = str(sid)
+        with self._lock:
+            self._cache.pop(sid, None)
+            self.con.execute("DELETE FROM sessions WHERE sid=?", (sid,))
+            self.con.commit()
+
+    def count(self):
+        with self._lock:
+            self._gc()
+            return int(self.con.execute(
+                "SELECT count(*) FROM sessions WHERE updated_at >= ?",
+                (time.time() - self.ttl,)).fetchone()[0])
+
+    def _gc(self, force=False):
+        now = time.time()
+        if not force and now - self._last_gc < self._GC_INTERVAL:
+            return
+        self._last_gc = now
+        try:
+            self.con.execute("DELETE FROM sessions WHERE updated_at < ?", (now - self.ttl,))
+            self.con.commit()
+        except sqlite3.OperationalError:
+            pass  # 并发写锁竞争时跳过本轮，下个周期再清
+
+    def close(self):
+        try:
+            self.con.close()
+        except Exception:
+            pass
+
+
 def load_token(db_path=None):
     p = pathlib.Path(db_path).parent if db_path else DATA
     p.mkdir(parents=True, exist_ok=True)
@@ -4304,8 +4471,28 @@ document.getElementById('fbBtn').onclick = async () => {
 </script></body></html>"""
 
 
-def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=None):
-    sessions = SessionStore()
+def _expired_term_count(con, builtin=None):
+    """统计已过有效期（valid_until 非空且 < 当前时间）的词条数；旧库无该列时按 0 处理。"""
+    n = 0
+    now = time.time()
+    for c in (con, builtin):
+        if c is None:
+            continue
+        try:
+            for vu, in c.execute(
+                    "SELECT valid_until FROM terms WHERE valid_until IS NOT NULL "
+                    "AND valid_until != ''"):
+                ts = _parse_valid_date(vu)
+                if ts is not None and now > ts:
+                    n += 1
+        except sqlite3.Error:
+            continue
+    return n
+
+
+def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=None,
+                 session_store=None, main_db_path=None):
+    sessions = session_store if session_store is not None else SessionStore()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -4385,6 +4572,8 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None, db_path=N
                                         "intent_intents": (sorted(ik._exemplars()) if ik is not None else []),
                                         "stale": stale,
                                         "sessions": sessions.count(),
+                                        "sessions_backend": type(sessions).__name__,
+                                        "expired_terms": _expired_term_count(con, builtin),
                                         "threshold": ACCEPT_SCORE, "bind": "127.0.0.1"})
             if p == "/api/tool/schema":
                 import llm_bridge
@@ -4690,6 +4879,10 @@ def main():
                     help="意图分类调试：只打印问句的意图近邻分类结果，不作答")
     ap.add_argument("--ask-llm", type=str, default=None,
                     help="P2：带 LLM 生成层问答（配置 MB_LLM_BASE_URL 等环境变量；未配置时抽取式降级）")
+    ap.add_argument("--sessions-db", type=str, default=None,
+                    help="会话持久化库路径（默认 主库同目录/sessions.sqlite3，--serve 时启用）")
+    ap.add_argument("--sessions-memory", action="store_true",
+                    help="--serve 时改用进程内存会话（重启不保留，旧行为）")
     args = ap.parse_args()
     if args.intent_db:
         global INTENT_PATH
@@ -4791,17 +4984,26 @@ def main():
                 (" · 上下文→" + r["context"]["resolved"]) if r.get("context") else ""))
     if args.serve:
         token = load_token(db_path)
+        if args.sessions_memory:
+            sess_store = SessionStore()
+        else:
+            spath = args.sessions_db or (pathlib.Path(db_path).parent / "sessions.sqlite3")
+            sess_store = SqliteSessionStore(spath)
         srv = ThreadingHTTPServer(("127.0.0.1", args.port),
                                   make_handler(con, token, builtin_con, semantic_kb, vector_kb,
-                                               db_path=db_path))
+                                               db_path=db_path, session_store=sess_store))
         print("MiniBrain ready: http://127.0.0.1:%d/?token=%s" % (args.port, token), flush=True)
         print("API 需携带 X-Token: %s" % token, flush=True)
+        if not args.sessions_memory:
+            print("会话持久化: %s（TTL 7 天，重启自动恢复）" % sess_store.path, flush=True)
         try:
             srv.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
             srv.server_close()
+            if sess_store is not None:
+                sess_store.close()
     if semantic_kb is not None:
         semantic_kb.close()
     if vector_kb is not None:
