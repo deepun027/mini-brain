@@ -1437,7 +1437,7 @@ def _rank_facts(q, row):
 
 # ---------------- P0 多对象数值比较 ----------------
 COMPARE_TRIGGER = re.compile(
-    r"比|谁|哪个|哪一个|哪座|哪条|哪张|更[大小高深长重快远多低短轻慢近少早晚]?|区别|差异|不同|相比|对比|还是")
+    r"比|谁|哪个|哪一个|哪座|哪条|哪张|更[大小高深长重快远多低短轻慢近少早晚]|区别|差异|不同|相比|对比|还是")
 COMPARE_MIN_DIR = re.compile(r"(?:更|较|最|谁|哪个|哪一个)(?:小|短|轻|少|低|慢|近|浅|早|冷)")
 
 
@@ -2083,6 +2083,9 @@ def try_multihop(con, q):
             return refuse("未同时定位到两个已收录实体，无法查找关系链路")
         a, b = ents[0], ents[1]
         path = _bfs_cause_path(con, a["term_id"], b["term_id"])
+        if not path and MENTION_Q_RE.search(qb):
+            # 弱关系问法（有什么关系/联系）不预设方向：正向找不到时，反向（B→A）因果链路同样作答
+            path = _bfs_cause_path(con, b["term_id"], a["term_id"])
         if not path:
             # 无显式因果链路时，仅对「有什么关系/联系」这类弱关系问法退化为无向提及链，并明确标注非因果
             mpath = (_bfs_mention_path(con, a["term_id"], b["term_id"])

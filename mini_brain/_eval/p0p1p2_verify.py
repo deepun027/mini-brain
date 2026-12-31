@@ -324,9 +324,10 @@ def test_p1():
     dl, ds = con.execute("SELECT length(vec), scale FROM docs LIMIT 1").fetchone()
     vl, vs = con.execute("SELECT length(vec), scale FROM vocab LIMIT 1").fetchone()
     con.close()
-    check("B-01 神经库 meta：bge-small-zh-v1.5 / 512 维 / int8 / 58029 篇 / 73329 词",
+    check("B-01 神经库 meta：bge-small-zh-v1.5 / 512 维 / int8 / 语料与词表随投喂单调增长（基线 58029 篇 / 73329 词）",
           meta.get("model") == "BAAI/bge-small-zh-v1.5" and meta.get("dim") == "512"
-          and str(n_docs) == meta.get("docs") == "58029" and str(n_vocab) == meta.get("vocab") == "73329"
+          and str(n_docs) == meta.get("docs") and int(n_docs) >= 58029
+          and str(n_vocab) == meta.get("vocab") and int(n_vocab) >= 73329
           and "int8" in meta.get("quant", ""), (meta, n_docs, n_vocab))
     check("B-02 向量量化存储：512 字节/行且每行有 scale",
           dl == 512 and vl == 512 and 0 < ds <= 1 and 0 < vs <= 1, (dl, ds, vl, vs))
