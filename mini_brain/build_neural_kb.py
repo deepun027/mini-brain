@@ -25,31 +25,12 @@ DEFAULT_OUT = DATA / "neural_kb.sqlite3"
 VECTOR_DB = DATA / "vector_kb.sqlite3"
 HF_CACHE = DATA / "cache" / "hf"
 DEFAULT_MODEL = "BAAI/bge-small-zh-v1.5"
-RUNTIME_CANDIDATES = [
-    os.environ.get("MB_NEURAL_PY") or "",
-    "D:/Desktop/Z-Hive_v1.1_子脑开箱即用版/runtime/python.exe",
-    str(BASE / "runtime" / "python.exe"),
-]
 
 
 def _ensure_runtime():
-    try:
-        import numpy  # noqa: F401
-        import torch  # noqa: F401
-        import transformers  # noqa: F401
-        return
-    except Exception:
-        pass
-    if os.environ.get("MB_NEURAL_REEXEC") == "1":
-        raise SystemExit("构建神经向量库需要 numpy/torch/transformers：请用装好这些的 Python 运行"
-                         "（或设置环境变量 MB_NEURAL_PY 指向该解释器）。运行期不需要它们。")
-    if os.environ.get("MB_NEURAL_PY") and not any(pathlib.Path(c).exists() for c in RUNTIME_CANDIDATES if c):
-        print("[警告] MB_NEURAL_PY 指向的解释器不存在，已回退候选列表（请确认路径）", flush=True)
-    for cand in RUNTIME_CANDIDATES:
-        if cand and pathlib.Path(cand).exists():
-            os.environ["MB_NEURAL_REEXEC"] = "1"
-            os.execv(cand, [cand, str(pathlib.Path(__file__).resolve())] + sys.argv[1:])
-    raise SystemExit("未找到可用的 torch/transformers 构建环境：请安装，或用 MB_NEURAL_PY 指定解释器。")
+    import build_common as bc  # noqa: E402
+    bc.ensure_runtime(pathlib.Path(__file__).resolve(), ["numpy", "torch", "transformers"],
+                      bc.runtime_candidates("MB_NEURAL_PY"), "MB_NEURAL_PY", "神经向量库")
 
 
 def _setup_hf_env():

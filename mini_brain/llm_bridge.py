@@ -51,7 +51,6 @@ SYSTEM_PROMPT = (
 
 _NUM_RE = re.compile(r"\d+(?:\.\d+)?%?")
 _QUOTE_RE = re.compile(r"「([^」]{1,40})」|“([^”]{1,40})”|\"([^\"]{1,40})\"")
-_REFUSAL_HINTS = ("未收录", "无法回答", "不知道", "没有相关", "未找到")
 
 
 def _canon_units(text):

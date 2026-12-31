@@ -1,26 +1,8 @@
 """词条打分与 FTS 召回（score_term/fts_candidates）。"""
 
-import argparse
-import ast
-import builtins
-import array
 import difflib
-import hmac
-import html as html_lib
-import io
-import json
-import math
-import pathlib
-import re
-import secrets
 import sqlite3
-import sys
-import tempfile
-import threading
 import time
-import unicodedata
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .config import ATOMIC_SUFFIX, NUMERIC_RE, _CJK_RE, _SINGLE_STOP, YEAR_RE
 from .guard import _core_mismatch, _field, _kw_match, _numeric_conflict, _ordinal_conflict, _ordinal_suffix_conflict, _residue_conflict, _source_bonus, _suffix_number_conflict, _version_conflict
 from .kb import _text_bigrams, bigrams, ngram_tokens

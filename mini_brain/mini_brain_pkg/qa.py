@@ -1,26 +1,7 @@
 """结构化问答：实体消解、比较、因果、多跳推理。"""
 
-import argparse
-import ast
-import builtins
-import array
-import difflib
-import hmac
-import html as html_lib
-import io
-import json
-import math
-import pathlib
 import re
-import secrets
-import sqlite3
-import sys
-import tempfile
-import threading
 import time
-import unicodedata
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .guard import _field, _ordinal_suffix_conflict, _residue_conflict, _source_rank, _suffix_number_conflict
 from .kb import ATTR_CUES, ATTR_CUES_GENERIC, ATTR_LABELS, ATTR_PRIORITY, ATTR_VERB, ATTR_VERB_MIN, CAUSAL_Q_RE, _BUILTIN_DOMAIN, _DICT_DOMAIN, bigrams
 from .normalize import _base_norm, normalize, plain_norm

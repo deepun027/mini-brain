@@ -30,31 +30,14 @@ DEFAULT_OUT = DATA / "intent_kb.sqlite3"
 NEURAL_DB = DATA / "neural_kb.sqlite3"
 VECTOR_DB = DATA / "vector_kb.sqlite3"
 DEFAULT_MODEL = bn.DEFAULT_MODEL
-RUNTIME_CANDIDATES = [
-    os.environ.get("MB_NEURAL_PY") or "",
-    "D:/Desktop/Z-Hive_v1.1_子脑开箱即用版/runtime/python.exe",
-    str(BASE / "runtime" / "python.exe"),
-]
 
 
 def _ensure_runtime():
-    """构建期需要 torch/transformers；探测逻辑与 build_neural_kb 相同，但 re-exec 必须指向本脚本
-    （直接复用 bn._ensure_runtime 会 execv 到 build_neural_kb.py 触发神经库重建）。"""
-    try:
-        import numpy  # noqa: F401
-        import torch  # noqa: F401
-        import transformers  # noqa: F401
-        return
-    except Exception:
-        pass
-    if os.environ.get("MB_NEURAL_REEXEC") == "1":
-        raise SystemExit("构建意图库需要 numpy/torch/transformers：请用装好这些的 Python 运行"
-                         "（或设置环境变量 MB_NEURAL_PY 指向该解释器）。运行期不需要它们。")
-    for cand in RUNTIME_CANDIDATES:
-        if cand and pathlib.Path(cand).exists():
-            os.environ["MB_NEURAL_REEXEC"] = "1"
-            os.execv(cand, [cand, str(pathlib.Path(__file__).resolve())] + sys.argv[1:])
-    raise SystemExit("未找到可用的 torch/transformers 构建环境：请安装，或用 MB_NEURAL_PY 指定解释器。")
+    """构建期需要 torch/transformers；探测-re-exec 公共逻辑见 build_common.ensure_runtime
+    （execv 目标必须是本脚本——历史上复用他人 _ensure_runtime 曾 execv 到 build_neural_kb.py 误重建）。"""
+    import build_common as bc  # noqa: E402
+    bc.ensure_runtime(pathlib.Path(__file__).resolve(), ["numpy", "torch", "transformers"],
+                      bc.runtime_candidates("MB_NEURAL_PY"), "MB_NEURAL_PY", "意图库")
 
 # 中性实体池：跨领域、常见，用于把模板展开成多条 exemplar 后均值池化（消实体偏置）
 ENTITIES = ["圆规", "幽门螺杆菌", "质数", "光合作用", "长城", "咖啡因",

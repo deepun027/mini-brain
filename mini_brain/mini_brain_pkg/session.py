@@ -1,26 +1,12 @@
 """多轮会话：上下文改写与内存/SQLite 持久化后端。"""
 
-import argparse
-import ast
-import builtins
-import array
-import difflib
-import hmac
-import html as html_lib
-import io
 import json
-import math
 import pathlib
 import re
-import secrets
 import sqlite3
-import sys
-import tempfile
 import threading
 import time
 import unicodedata
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .config import DATA, PUNCT
 from .normalize import normalize
 

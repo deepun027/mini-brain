@@ -1,26 +1,7 @@
 """NFKC/大小写/同音/同义归一（plain_norm/normalize）。"""
 
-import argparse
-import ast
-import builtins
-import array
-import difflib
-import hmac
-import html as html_lib
-import io
-import json
-import math
-import pathlib
-import re
-import secrets
-import sqlite3
-import sys
-import tempfile
-import threading
 import time
 import unicodedata
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .config import ALIAS_MAP, HOMO_MAP, PUNCT, STOP_PHRASES
 
 

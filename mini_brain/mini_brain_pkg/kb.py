@@ -1,26 +1,11 @@
 """库与写入：bigram/FTS5 索引、schema、事实抽取、因果链路、投喂。"""
 
-import argparse
-import ast
-import builtins
-import array
-import difflib
-import hmac
-import html as html_lib
-import io
 import json
-import math
 import pathlib
 import re
-import secrets
 import sqlite3
-import sys
-import tempfile
-import threading
 import time
 import unicodedata
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .config import ATOMIC_SUFFIX, CAUSAL_SEED_PATH, FEATURE_HINT
 from .guard import _field
 from .normalize import _parse_valid_date, plain_norm

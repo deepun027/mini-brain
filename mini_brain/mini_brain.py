@@ -22,7 +22,6 @@ import ast
 import builtins
 import difflib
 import hmac
-import html as html_lib
 import io
 import json
 import math
@@ -36,7 +35,8 @@ import threading
 import time
 import unicodedata
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer
 
 
 
@@ -113,7 +113,6 @@ FACT_CUE = re.compile(
     r"|哪个|哪些|分别|原料|成分|吨|米|克|公里|纳秒|比特)"
 )
 ATOMIC_SUFFIX = "·事实"
-OPTIMIZE_EVERY = 32
 # 单字问句兜底：高频虚词/单字母/单数字不构成概念查询，直接拒答
 _SINGLE_STOP = set("的了是在有和与就不也都而及或很把被让给对从到向于之其这那哪个吗呢吧啊呀哦嗯我你他她它更最将会以为所")
 _CJK_RE = re.compile(r"^[\u4e00-\u9fff]$")

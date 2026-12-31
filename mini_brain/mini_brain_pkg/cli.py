@@ -1,26 +1,11 @@
 """selftest 与命令行入口。"""
 
 import argparse
-import ast
-import builtins
-import array
-import difflib
-import hmac
-import html as html_lib
-import io
 import json
-import math
 import pathlib
-import re
-import secrets
 import sqlite3
-import sys
 import tempfile
-import threading
-import time
-import unicodedata
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from .ask import ask
 from .config import BUILTIN_PATH, DB_PATH, NEURAL_PATH, SEMANTIC_PATH, VECTOR_PATH
 from .kb import feed, init_db

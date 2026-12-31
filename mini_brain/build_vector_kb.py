@@ -34,11 +34,6 @@ import mini_brain as mb  # noqa: E402
 DATA = BASE / "data"
 DEFAULT_OUT = DATA / "vector_kb.sqlite3"
 DEFAULT_CILIN = DATA / "cache" / "cilin.txt"
-RUNTIME_CANDIDATES = [
-    os.environ.get("MB_VEC_PY") or "",
-    "D:/Desktop/Z-Hive_v1.1_子脑开箱即用版/runtime/python.exe",
-    str(BASE / "runtime" / "python.exe"),
-]
 LIBS = [
     ("lexicon", DATA / "zh_lexicon.sqlite3"),
     ("builtin", DATA / "builtin_kb.sqlite3"),
@@ -53,22 +48,9 @@ NBR_MAX_PER_WORD = 6
 
 
 def _ensure_numpy():
-    try:
-        import numpy  # noqa: F401
-        import scipy  # noqa: F401
-        return
-    except Exception:
-        pass
-    if os.environ.get("MB_VEC_REEXEC") == "1":
-        raise SystemExit("构建向量库需要 numpy/scipy：请用装有 numpy+scipy 的 Python 运行"
-                         "（或设置环境变量 MB_VEC_PY 指向该解释器）。运行期不需要它们。")
-    if os.environ.get("MB_VEC_PY") and not any(pathlib.Path(c).exists() for c in RUNTIME_CANDIDATES if c):
-        print("[警告] MB_VEC_PY 指向的解释器不存在，已回退候选列表（请确认路径）", flush=True)
-    for cand in RUNTIME_CANDIDATES:
-        if cand and pathlib.Path(cand).exists():
-            os.environ["MB_VEC_REEXEC"] = "1"
-            os.execv(cand, [cand, str(pathlib.Path(__file__).resolve())] + sys.argv[1:])
-    raise SystemExit("未找到可用的 numpy/scipy 构建环境：请安装，或用环境变量 MB_VEC_PY 指定解释器。")
+    import build_common as bc  # noqa: E402
+    bc.ensure_runtime(pathlib.Path(__file__).resolve(), ["numpy", "scipy"],
+                      bc.runtime_candidates("MB_VEC_PY"), "MB_VEC_PY", "向量库")
 
 
 # 与运行期完全一致的切词/停用词规则（mini_brain.py 里 _vec_tokenize 同款）

@@ -1,27 +1,8 @@
 """语义泛化层：拼音容错/语料同义/共现近邻（只读参考库）。"""
 
-import argparse
-import ast
-import builtins
-import array
-import difflib
-import hmac
-import html as html_lib
-import io
-import json
-import math
 import pathlib
-import re
-import secrets
 import sqlite3
-import sys
-import tempfile
-import threading
-import time
-import unicodedata
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from .config import NUMERIC_RE, SEMANTIC_PATH, STOP_PHRASES
+from .config import NUMERIC_RE, SEMANTIC_PATH
 from .guard import _is_direct_hit
 from .core import _ask_kb
 from .kb import _BUILTIN_CORPUS_RE, _DEF_ASK_RE, _FACT_ASK_RE

@@ -1,26 +1,7 @@
 """对外问答编排：_ask_inner/多步规划 _ask_plan/入口 ask()。"""
 
-import argparse
-import ast
-import builtins
-import array
-import difflib
-import hmac
-import html as html_lib
-import io
-import json
-import math
-import pathlib
 import re
-import secrets
-import sqlite3
-import sys
-import tempfile
-import threading
 import time
-import unicodedata
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .calc import try_calc
 from .config import ACCEPT_SCORE, _CJK_RE, _SINGLE_STOP
 from .core import _ask_kb

@@ -1,26 +1,6 @@
 """证据约束护栏：数值/版本/序号/残段/核心词冲突判定。"""
 
-import argparse
-import ast
-import builtins
-import array
-import difflib
-import hmac
-import html as html_lib
-import io
-import json
-import math
-import pathlib
 import re
-import secrets
-import sqlite3
-import sys
-import tempfile
-import threading
-import time
-import unicodedata
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .config import NUMERIC_RE, ORD_RE, ORD_SUFFIX_RE, RESIDUE_RE, SOURCE_RULES, YEAR_RE, _YEAR_FOLLOW_RE
 from .normalize import plain_norm
 

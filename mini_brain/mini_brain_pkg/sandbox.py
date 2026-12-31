@@ -1,26 +1,13 @@
 """AST 白名单沙盒与只读连接（audit_ast/run_sandbox/open_db_ro）。"""
 
-import argparse
 import ast
 import builtins
-import array
-import difflib
-import hmac
-import html as html_lib
 import io
-import json
-import math
 import pathlib
-import re
-import secrets
 import sqlite3
 import sys
-import tempfile
-import threading
 import time
-import unicodedata
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ALLOWED_CALLS = {"print", "range", "len", "sum", "min", "max", "abs",
                  "int", "float", "str", "round", "sorted", "list", "dict", "tuple", "set", "bool"}
 ALLOWED_NODES = (

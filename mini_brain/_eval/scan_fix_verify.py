@@ -78,12 +78,17 @@ def main():
 
     def post_raw(obj, cap=None):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request("http://127.0.0.1:%d/api/feed_batch" % port,
-                                     data=data, headers=H, method="POST")
-        try:
-            return json.load(urllib.request.urlopen(req, timeout=30))
-        except urllib.error.HTTPError as e:
-            return {"_status": e.code, "body": json.loads(e.read().decode())}
+        for attempt in range(3):  # Windows 时序竞态（WinError 10053）偶发，重试消抖
+            try:
+                req = urllib.request.Request("http://127.0.0.1:%d/api/feed_batch" % port,
+                                             data=data, headers=H, method="POST")
+                return json.load(urllib.request.urlopen(req, timeout=30))
+            except urllib.error.HTTPError as e:
+                return {"_status": e.code, "body": json.loads(e.read().decode())}
+            except (ConnectionError, ConnectionAbortedError):
+                if attempt == 2:
+                    raise
+                time.sleep(0.3)
 
     d = post_raw({"text": [{"title": "x"}, {"title": "y"}]})
     check("S-03", "feed_batch text 非字符串 → 400", d.get("_status") == 400, d)

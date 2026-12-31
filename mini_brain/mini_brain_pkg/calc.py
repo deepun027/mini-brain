@@ -1,26 +1,9 @@
 """内置精确计算：质数/因数/公约数/幂/四则（AST 沙盒求值）。"""
 
-import argparse
 import ast
-import builtins
-import array
-import difflib
-import hmac
-import html as html_lib
-import io
-import json
 import math
-import pathlib
 import re
-import secrets
-import sqlite3
-import sys
-import tempfile
-import threading
-import time
 import unicodedata
-import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 # ---------------- 内置精确计算（不依赖权重/语料，确定性求解并验算） ----------------

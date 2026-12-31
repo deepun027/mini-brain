@@ -1,26 +1,13 @@
 """HTTP 服务：token 鉴权、API 与工作台页面。"""
 
-import argparse
-import ast
-import builtins
-import array
-import difflib
 import hmac
-import html as html_lib
-import io
 import json
-import math
 import pathlib
-import re
 import secrets
 import sqlite3
-import sys
-import tempfile
-import threading
 import time
-import unicodedata
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from .ask import ask
 from .config import ACCEPT_SCORE, DATA, DB_LOCK
 from .kb import facts_upsert, feed, fts_upsert, links_rebuild, parse_feed, relations_upsert
