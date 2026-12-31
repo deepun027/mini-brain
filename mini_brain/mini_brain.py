@@ -610,7 +610,8 @@ _DEF_ASK_RE = re.compile(
 # 内置短标题词条被包进更长未知专名时（「量子」⊂「量子石榴石谐振腔」），标题后缀只允许这些问法残余
 _SAFE_RESIDUE_RE = re.compile(
     r"^(?:的|是|什么|啥|意思|含义|定义|啊|呢|吗|呀|吧|有哪些|是谁写的|作者|全文|原文|下一句|内容"
-    r"|讲什么|讲了什么|指什么|是什么)+$")
+    r"|讲什么|讲了什么|指什么|是什么|有|有哪些|有什么|怎么|怎样|怎么样"
+    r"|特征|特点|作用|用途|性质|特性|结构|组成|原理|原因|来源)+$")
 _MATH_SYM = re.compile(r"[=<>≤≥∈∀∃⇒→←↔∫∑≡√±^|\\]|_[a-zA-Z0-9]|[a-zA-Z]\d")
 _BOILER = re.compile(r"适用条件|验证结果|备注[:：]|变量与|核验详情|数学定义|相关公式|公式[:：]|定义[:：]")
 _SHI_RE = re.compile(r"(?<![使即假促迫致纵倘信大天特公密亲差])使(?!用|命|馆|者|得|唤|节|团|领)")
@@ -2598,9 +2599,9 @@ def _builtin_residue_conflict(qn, bres):
     return False
 
 
-def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None):
-    """单次问答：内置精确计算 → 用户库（检索/比较/因果/多跳）→ 语义泛化（同义/拼音/共现/向量）
-    → 内置只读知识库回退。"""
+def _ask_inner(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None):
+    """单轮问答内核：内置精确计算 → 用户库（检索/比较/因果/多跳）→ 语义泛化（同义/拼音/共现）
+    → 向量全量重排/纠错 → 内置只读知识库回退。对外入口为 ask(..., session=...)。"""
     t0 = time.perf_counter()
     q = str(query or "").strip()
     calc = try_calc(q)
@@ -2628,10 +2629,10 @@ def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=
                          allow_grounded=False, allow_related=not res.get("ok"))
     if sres is not None:
         return sres
-    # 向量语义回退：词法只给到弱间接命中（或未命中）时，用句向量相似度找描述式问法对应词条
-    vres = _try_vector(con, q, qn, threshold, t0, vector)
-    if vres is not None and (not res.get("ok") or not _is_direct_hit(res)
-                             or float(vres.get("score", 0.0)) >= float(res.get("score", 0.0)) + 0.10):
+    # 向量全量重排/纠错：词法已给出候选（含标题包含式弱命中/描述句内标题误命中）时，
+    # 用向量候选统一复核并纠错；词法未命中或无直接证据时等价于原向量回退。
+    vres = _vec_rerank(con, q, qn, threshold, t0, vector, res if res.get("ok") else None)
+    if vres is not None:
         return vres
     if builtin is None:
         return res
@@ -2682,13 +2683,12 @@ def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=
                 return _as_builtin(bsem)
         elif not exact_builtin:
             return _as_builtin(bsem)
-    # 内置库的向量语义回退：只在现有内置结果缺失或仅为弱间接命中时接管
-    bvec = _try_vector(builtin, q, qn, threshold, t0, vector)
+    # 内置库的向量全量重排/纠错（与主库同一套护栏；主库直接命中时仍优先主库）
+    bvec = _vec_rerank(builtin, q, qn, threshold, t0, vector, bres if b_ok else None,
+                       min_conf_delta=0.08)
     if bvec is not None and _builtin_pass(bvec):
-        if not b_ok or (not _is_direct_hit(bres)
-                        and float(bvec.get("score", 0.0)) >= float(bres.get("score", 0.0)) + 0.08):
-            if not (res.get("ok") and _is_direct_hit(res)):
-                return _as_builtin(bvec)
+        if not (res.get("ok") and _is_direct_hit(res)):
+            return _as_builtin(bvec)
     if b_ok:
         if res.get("ok"):
             # 主库只靠正文间接命中：若内置库有直接标题命中且置信度明显更高，改用内置库
@@ -2697,6 +2697,38 @@ def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=
             return res
         return _as_builtin(bres)
     return _refuse_out()
+
+
+def ask(con, query, threshold=ACCEPT_SCORE, builtin=None, semantic=None, vector=None, session=None):
+    """对外问答入口。session=None 为单轮问答（旧行为完全不变）；传入 Session 时启用多轮会话上下文：
+    记录每轮问答主题，并在后续「它/为什么/有什么特征/和X比哪个大」等指代或省略追问时，
+    按最近一次成功命中的主题改写问句，再把上下文解析信息（context/turn/evidence）附在结果上。"""
+    raw = str(query or "").strip()
+    q = raw
+    ctx = None
+    if session is not None:
+        topic = session.last_topic()
+        if topic:
+            hit = _ctx_resolve(raw, topic)
+            if hit:
+                nq, kind = hit
+                if nq and nq.strip() != raw:
+                    q = nq
+                    ctx = {"kind": kind, "from": raw, "resolved": nq, "topic": topic}
+    res = _ask_inner(con, q, threshold, builtin=builtin, semantic=semantic, vector=vector)
+    if session is not None:
+        res["session"] = session.sid
+        res["turn"] = session.add(raw, res, resolved_query=(q if ctx else None), ctx=ctx)
+        if ctx is not None:
+            res["context"] = dict(ctx, turn=res["turn"])
+            if res.get("ok"):
+                ev = res.setdefault("evidence", {})
+                ev["matched_by"] = ["会话上下文(%s): %s → %s" % (ctx["kind"], ctx["from"], ctx["resolved"])] \
+                    + list(ev.get("matched_by", []))
+                if isinstance(res.get("reply"), str) and res["reply"]:
+                    res["reply"] = "（多轮上下文：按上文「%s」把「%s」解析为「%s」）\n%s" % (
+                        ctx["topic"], ctx["from"], ctx["resolved"], res["reply"])
+    return res
 
 
 ALLOWED_CALLS = {"print", "range", "len", "sum", "min", "max", "abs",
@@ -3322,8 +3354,52 @@ def _vec_search(vkb, q, present=None, topn=4):
     return toks, out
 
 
+def _vec_gate(toks, cand):
+    """向量候选统一护栏：query 至少 2 个实词；覆盖率下限按实词数（≤2 词 0.85 / 3 词 0.75 / ≥4 词 0.55）；
+    余弦 ≥0.55；综合分 ≥0.72；与向量第二名间隔 ≥0.04。通过返回 (sc, cos, cov, title, margin)。"""
+    if len(toks) < 2 or not cand:
+        return None
+    sc, cos, cov, title, _lib = cand[0]
+    second = cand[1][0] if len(cand) > 1 else 0.0
+    margin = sc - second
+    n = len(toks)
+    min_cov = 0.85 if n <= 2 else (0.75 if n == 3 else 0.55)
+    if cov < min_cov or cos < 0.55 or sc < 0.72 or margin < 0.04:
+        return None
+    return sc, cos, cov, title, margin
+
+
+_VEC_DESC_RE = re.compile(
+    r"(?:是什么|是啥|什么意思|啥意思|指什么|指的是什么|是指什么|指的是啥|称为|叫做)[?？\s]*$")
+
+
+def _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, mode, replaced=None):
+    """按向量命中标题构造答案（与词法 preset_row 路径同源），标注 semantic.type=vector 与 mode。"""
+    row = con.execute("SELECT * FROM terms WHERE title=? LIMIT 1", (title,)).fetchone()
+    if not row:
+        return None
+    res = _ask_kb(con, title, normalize(title), threshold, t0, allow_ops=False, full_scan=False,
+                  preset_row=dict(row))
+    if not res.get("ok") or res.get("title") != title:
+        return None
+    conf = min(0.88, 0.42 + 0.50 * sc)
+    label = "向量语义(cos=%.2f/覆盖=%.2f): %s → %s" % (cos, cov, qn, title)
+    sem_ev = {"type": "vector", "from": qn, "to": title, "label": label, "mode": mode,
+              "cos": round(cos, 3), "coverage": round(cov, 3), "margin": round(margin, 3),
+              "query_tokens": toks, "note": "向量语义相似检索，非字面匹配"}
+    if replaced:
+        sem_ev["replaced"] = replaced
+    ev = res.setdefault("evidence", {})
+    ev["matched_by"] = [label] + list(ev.get("matched_by", []))
+    ev["semantic"] = sem_ev
+    res["semantic"] = sem_ev
+    res["score"] = round(max(float(threshold), min(float(res.get("score", 0.0)), conf)), 3)
+    res["reply"] = "（向量语义检索：按语义相似度匹配，非字面一致）\n" + str(res.get("reply", ""))
+    return res
+
+
 def _try_vector(con, q, qn, threshold, t0, vkb):
-    """向量语义回退：仅在词法/语义纠错/共现近邻均无果时，用句向量相似度找「描述式问法」对应词条。
+    """向量语义回退（保留接口）：词法/语义均无可用结果时，用句向量相似度找「描述式问法」对应词条。
 
     护栏：解释型（为什么/原理）与比较型问句不接管；查询实词少于 2 个不接管；数字问句不接管；
     短查询要求实词近乎全覆盖（≤2 词 ≥0.85，3 词 ≥0.75），长查询 ≥0.55；余弦 ≥0.55、
@@ -3337,34 +3413,206 @@ def _try_vector(con, q, qn, threshold, t0, vkb):
         return None
     present = vkb.titles_for(con)
     toks, cand = _vec_search(vkb, q, present, topn=3)
-    if not cand or len(toks) < 2:
+    g = _vec_gate(toks, cand)
+    if not g:
         return None
-    sc, cos, cov, title, _lib = cand[0]
-    second = cand[1][0] if len(cand) > 1 else 0.0
-    margin = sc - second
-    n = len(toks)
-    min_cov = 0.85 if n <= 2 else (0.75 if n == 3 else 0.55)
-    if cov < min_cov or cos < 0.55 or sc < 0.72 or margin < 0.04:
+    sc, cos, cov, title, margin = g
+    return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "fallback")
+
+
+def _vec_rerank(con, q, qn, threshold, t0, vkb, current=None, min_conf_delta=0.10):
+    """向量全量重排/纠错：把词法层已有候选用向量候选统一复核，而不是只在词法无果时回退。
+
+    接管条件（全部满足向量统一护栏 `_vec_gate` 后）：
+      - 词法无答案 → 等价向量回退（mode=fallback）；
+      - 词法结果与向量首选同题、但词法只有正文间接证据 → 仍标注为向量命中（保持旧契约）；
+      - 词法结果不同题：
+          * 词法仅正文间接命中；或
+          * 描述式问句（…是什么/什么意思）里「标题包含」的标题其实只是描述里的词组 → 纠错（rerank）；
+          * 或非直接命中且向量置信度不低于词法分；
+          * 或直接命中但向量置信度比词法分高出 min_conf_delta（主库 0.10 / 内置 0.08）。
+    精确命中（标题/别名精确匹配）永不改写；解释/比较/数字问句不重排。
+    返回新结果（semantic.mode="rerank"，附 replaced），或 None 表示维持当前结果。"""
+    if vkb is None or not qn or len(qn) > 80 or NUMERIC_RE.search(qn):
         return None
-    row = con.execute("SELECT * FROM terms WHERE title=? LIMIT 1", (title,)).fetchone()
-    if not row:
+    if _VEC_WHY_RE.search(q) or _VEC_CMP_RE.search(q):
         return None
-    res = _ask_kb(con, title, normalize(title), threshold, t0, allow_ops=False, full_scan=False,
-                  preset_row=dict(row))
-    if not res.get("ok") or res.get("title") != title:
+    present = vkb.titles_for(con)
+    toks, cand = _vec_search(vkb, q, present, topn=6)
+    g = _vec_gate(toks, cand)
+    if not g:
+        return None
+    sc, cos, cov, title, margin = g
+    cur = current if (current and current.get("ok")) else None
+    if cur is None:
+        return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "fallback")
+    ctitle = str(cur.get("title") or "")
+    cscore = float(cur.get("score", 0.0) or 0.0)
+    if ctitle == title:
+        if _is_direct_hit(cur):
+            return None
+        return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "rerank")
+    if _is_exact_hit(cur):
         return None
     conf = min(0.88, 0.42 + 0.50 * sc)
-    label = "向量语义(cos=%.2f/覆盖=%.2f): %s → %s" % (cos, cov, qn, title)
-    sem_ev = {"type": "vector", "from": qn, "to": title, "label": label,
-              "cos": round(cos, 3), "coverage": round(cov, 3), "margin": round(margin, 3),
-              "query_tokens": toks, "note": "向量语义相似检索，非字面匹配"}
-    ev = res.setdefault("evidence", {})
-    ev["matched_by"] = [label] + list(ev.get("matched_by", []))
-    ev["semantic"] = sem_ev
-    res["semantic"] = sem_ev
-    res["score"] = round(max(float(threshold), min(float(res.get("score", 0.0)), conf)), 3)
-    res["reply"] = "（向量语义检索：按语义相似度匹配，非字面一致）\n" + str(res.get("reply", ""))
-    return res
+    reasons = " ".join(str(x) for x in ((cur.get("evidence") or {}).get("matched_by") or []))
+    direct = _is_direct_hit(cur)
+    contained = "标题包含" in reasons
+    qplain = plain_norm(q)
+    desc = bool(_VEC_DESC_RE.search(qplain)) and len(qplain) >= len(plain_norm(ctitle)) + 3
+    contained_desc = contained and desc
+    if not (contained_desc or not direct or conf >= cscore + min_conf_delta):
+        return None
+    return _vec_answer(con, q, qn, threshold, t0, title, sc, cos, cov, margin, toks, "rerank",
+                       replaced={"title": ctitle, "score": round(cscore, 3)})
+
+
+# ---------------- 多轮会话上下文（主题跟踪 + 指代/省略追问解析） ----------------
+_MB_SESSION_MAX_TURNS = 12
+_MB_SESSION_MAX = 256
+
+_CTX_PRONOUNS = ("它们", "它", "这个", "那个", "这种", "这类", "该概念", "该词条", "此概念", "这个东西", "这东西")
+_CTX_FUNC_RE = re.compile(
+    r"请问|那么|还有|另外|以及|到底|究竟|能不能|可以|请|帮我|帮|我想知道|想知道|问一下|问下|"
+    r"是什么意思|啥意思|是什么|是啥|什么意思|有什么|有哪些|有啥|为什么|为啥|为何|怎么|怎样|如何|"
+    r"什么|啥|哪个|哪一个|哪种|谁|多少|多大|多高|多长|多远|多重|多久|"
+    r"特征|特点|作用|用途|原因|原理|定义|概念|意思|介绍|说明|例子|举例|详细|具体|"
+    r"一下|一点|一些|吗|呢|啊|呀|吧|的|了|是|有|会|能|在|"
+    r"和|与|跟|比|更|最|大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强|"
+    r"它们|它|这个|那个|这种|这类|这些|那些|也|都|就|还|又|再"
+)
+_CTX_CMP_ELLIPSIS_RE = re.compile(
+    r"^(?:和|与|跟|比)(?P<other>[^和与跟比]{1,12}?)(?:相比|比起来|比|相比起来)?"
+    r"(?:哪个|哪一个|谁)?(?:更|较)?(?P<dim>大|小|高|低|长|短|重|轻|快|慢|多|少|早|晚|好|强)"
+)
+
+
+def _ctx_is_bare_followup(qn):
+    """问句（归一化后）是否只由追问功能词组成（如「为什么」「有什么特征」「是什么意思」）。"""
+    if not qn or len(qn) > 12:
+        return False
+    rest = _CTX_FUNC_RE.sub("", qn)
+    rest = re.sub(r"[\s，。！？、,.!?？]", "", rest)
+    return rest == ""
+
+
+def _ctx_clean(s):
+    """会话改写用轻量清洗：NFKC + 去空白/标点，不做同音/同义归一（避免把「地球」改写成「的球」）。"""
+    return PUNCT.sub("", unicodedata.normalize("NFKC", str(s or ""))).strip()
+
+
+def _ctx_resolve(q, topic):
+    """按上文主题解析指代/省略/比较省略问句：返回 (改写后问句, kind)，无法解析返回 None。
+    保守原则：只有句子出现指代词，或去掉功能词后不剩实词（纯省略追问），或比较省略（和X比哪个…）才改写，
+    带新实体的新问题原样放行。kind ∈ pronoun / ellipsis / compare。"""
+    if not topic:
+        return None
+    topic = str(topic).strip()
+    plain = _ctx_clean(q)
+    if not plain:
+        return None
+    tn = normalize(topic)
+    if not tn:
+        return None
+    # 1) 指代：它 / 这个 / 该概念 …（在轻量清洗后的原句上替换，保留疑问词）
+    for p in sorted(_CTX_PRONOUNS, key=len, reverse=True):
+        if p in plain:
+            new = plain.replace(p, topic, 1)
+            if new and new != plain:
+                return new, "pronoun"
+    # 2) 纯省略式追问（为什么 / 有什么特征 / 是什么意思…）
+    if _ctx_is_bare_followup(plain) or _ctx_is_bare_followup(normalize(q)):
+        return topic + plain, "ellipsis"
+    # 3) 比较省略：和地球比哪个大 → 火星和地球哪个大
+    m = _CTX_CMP_ELLIPSIS_RE.match(plain)
+    if m:
+        other = m.group("other").strip()
+        dim = m.group("dim")
+        if other and normalize(other) != tn:
+            return "%s和%s哪个%s" % (topic, other, dim), "compare"
+    return None
+
+
+class Session:
+    """单会话状态：按顺序记录最近 N 轮问答，last_topic 取最近一次成功命中的标题。"""
+
+    __slots__ = ("sid", "turns", "topic", "created_at", "updated_at")
+
+    def __init__(self, sid):
+        self.sid = str(sid)
+        now = time.time()
+        self.turns = []
+        self.topic = ""
+        self.created_at = now
+        self.updated_at = now
+
+    def last_topic(self):
+        return self.topic or None
+
+    def add(self, query, res, resolved_query=None, ctx=None):
+        title = str(res.get("title") or "")
+        intent = str(res.get("intent") or "")
+        # 只有单实体词条类答案（释义/事实/普通问答）才更新会话主题；
+        # 比较（A vs B）、因果/多跳汇总、计算题这类聚合标题不当作后续「它」的指代对象。
+        if (res.get("ok") and title and intent in ("definition", "fact", "")
+                and " vs " not in title and "→" not in title and "->" not in title):
+            self.topic = title
+        turn = {
+            "query": str(query or ""),
+            "resolved_query": resolved_query or "",
+            "ok": bool(res.get("ok")),
+            "refused": bool(res.get("refused")),
+            "title": str(res.get("title") or ""),
+            "score": res.get("score", 0.0),
+            "intent": res.get("intent", ""),
+            "semantic": (res.get("semantic") or {}).get("type", ""),
+            "ctx": ctx or None,
+            "ts": round(time.time(), 3),
+        }
+        self.turns.append(turn)
+        if len(self.turns) > _MB_SESSION_MAX_TURNS:
+            del self.turns[:-_MB_SESSION_MAX_TURNS]
+        for i, t in enumerate(self.turns, 1):
+            t["n"] = i
+        self.updated_at = time.time()
+        return self.turns[-1]["n"]
+
+    def history(self):
+        return [dict(t) for t in self.turns]
+
+
+class SessionStore:
+    """进程内会话表（LRU 上限 256，线程安全；历史仅存内存，服务重启不保留）。"""
+
+    def __init__(self, max_sessions=_MB_SESSION_MAX):
+        self._lock = threading.Lock()
+        self._sessions = {}
+        self.max_sessions = max_sessions
+
+    def get(self, sid, create=True):
+        sid = str(sid)
+        with self._lock:
+            s = self._sessions.pop(sid, None)
+            if s is None:
+                if not create:
+                    return None
+                s = Session(sid)
+            self._sessions[sid] = s
+            while len(self._sessions) > self.max_sessions:
+                self._sessions.pop(next(iter(self._sessions)))
+            return s
+
+    def history(self, sid):
+        s = self.get(sid, create=False)
+        return s.history() if s is not None else []
+
+    def reset(self, sid):
+        with self._lock:
+            self._sessions.pop(str(sid), None)
+
+    def count(self):
+        with self._lock:
+            return len(self._sessions)
 
 
 def load_token(db_path=None):
@@ -3394,9 +3642,10 @@ button.alt{background:#334056}button:hover{opacity:.9}.row{display:flex;gap:8px;
 .muted{color:#8b98ad;font-size:12px}.err{color:#fca5a5}.ok{color:#86efac}
 </style></head><body><main>
 <h1>MiniBrain · 最小可行知识问答原型</h1>
-<div class="sub">预切中文 bigram + FTS5 倒排召回 / 同音·同义·别名·单字兜底 · 置信度拒答 · 语义泛化（拼音纠错·语料同义·共现近邻） · 内置 26 学科图谱 + 内置精确计算 · AST 白名单沙盒 · 本地 token 鉴权 · 零第三方依赖</div>
+<div class="sub">预切中文 bigram + FTS5 倒排召回 / 同音·同义·别名·单字兜底 · 置信度拒答 · 语义泛化（拼音纠错·语料同义·共现近邻） · 向量语义重排/纠错 · 多轮会话上下文 · 内置 26 学科图谱 + 内置精确计算 · AST 白名单沙盒 · 本地 token 鉴权 · 零第三方依赖</div>
 <div class="card"><h2>1. 问答与证据</h2>
 <input id="q" placeholder="试试：100以内有多少个质数 / 理想气体状态方程是什么 / 五谷丰登是什么意思 / 量子石榴石谐振腔是什么">
+<div class="row"><input id="sid" value="default" placeholder="会话 ID（清空 = 单轮问答）" style="width:200px"><button id="newBtn" class="alt">开启新会话</button><span class="muted">多轮：可接着问「它有什么特征」「为什么」「和地球比哪个大」</span></div>
 <div class="row"><button id="askBtn">提问</button><span class="muted" id="qstat"></span></div>
 <div id="qout"></div></div>
 <div class="card"><h2>2. 知识导入（训练 = 写入词条，不训练权重）</h2>
@@ -3428,9 +3677,19 @@ function show(el, obj, cls){
 }
 document.getElementById('askBtn').onclick = async () => {
   const t0 = performance.now();
-  const d = await api('/api/ask', {text: document.getElementById('q').value});
-  document.getElementById('qstat').textContent = d.refused ? '已拒答 · '+d.score : '命中 · 置信度 '+d.score+' · '+(Math.round(performance.now()-t0))+'ms';
+  const sid = document.getElementById('sid').value.trim();
+  const body = {text: document.getElementById('q').value};
+  if (sid) body.session = sid;
+  const d = await api('/api/ask', body);
+  const ctx = d.context ? ' · 上下文→「'+d.context.resolved+'」' : '';
+  document.getElementById('qstat').textContent = (d.refused ? '已拒答 · '+d.score : '命中 · 置信度 '+d.score) + ctx + ' · turn '+(d.turn||1)+' · '+(Math.round(performance.now()-t0))+'ms';
   show(document.getElementById('qout'), d, d.refused?'err':'ok');
+};
+document.getElementById('newBtn').onclick = async () => {
+  const sid = document.getElementById('sid').value.trim();
+  if (sid) await api('/api/session/reset', {session: sid});
+  document.getElementById('qstat').textContent = '新会话已开始（'+(sid||'单轮')+'）';
+  document.getElementById('qout').innerHTML = '';
 };
 document.getElementById('feedBtn').onclick = async () => {
   const d = await api('/api/feed', {text: document.getElementById('feed').value});
@@ -3450,6 +3709,8 @@ document.getElementById('fbBtn').onclick = async () => {
 
 
 def make_handler(con, token, builtin=None, semantic=None, vector=None):
+    sessions = SessionStore()
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
@@ -3495,7 +3756,14 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None):
                                         "semantic": semantic is not None,
                                         "vector": vector is not None,
                                         "vector_model": (vector.model if vector is not None else ""),
+                                        "sessions": sessions.count(),
                                         "threshold": ACCEPT_SCORE, "bind": "127.0.0.1"})
+            if p == "/api/session":
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                sid = str((qs.get("session") or [""])[0]).strip()[:64]
+                if not sid:
+                    return self._send(400, {"ok": False, "error": "session 必填"})
+                return self._send(200, {"ok": True, "session": sid, "turns": sessions.history(sid)})
             if p == "/api/list":
                 return self._send(200, {"ok": True, "items": [
                     dict(r) for r in con.execute("SELECT title,domain,source,created_at FROM terms ORDER BY id")]})
@@ -3510,8 +3778,19 @@ def make_handler(con, token, builtin=None, semantic=None, vector=None):
             except ValueError as e:
                 return self._send(400, {"ok": False, "error": str(e)})
             if p == "/api/ask":
-                return self._send(200, ask(con, body.get("text", ""), builtin=builtin,
-                                           semantic=semantic, vector=vector))
+                sid = str(body.get("session") or "").strip()[:64]
+                sess = sessions.get(sid) if sid else None
+                resp = ask(con, body.get("text", ""), builtin=builtin, semantic=semantic, vector=vector,
+                           session=sess)
+                if sess is not None:
+                    resp["session"] = sid
+                return self._send(200, resp)
+            if p == "/api/session/reset":
+                sid = str(body.get("session") or "").strip()[:64]
+                if not sid:
+                    return self._send(400, {"ok": False, "error": "session 必填"})
+                sessions.reset(sid)
+                return self._send(200, {"ok": True, "session": sid, "reset": True})
             if p == "/api/feed":
                 return self._send(200, feed(con, body.get("text", "")))
             if p == "/api/feedback":
@@ -3748,6 +4027,7 @@ def main():
     ap.add_argument("--feed-file", type=str, help="从文件导入词条")
     ap.add_argument("--clear", action="store_true", help="清空知识库与反馈表")
     ap.add_argument("--selftest", action="store_true", help="运行内置自测")
+    ap.add_argument("--chat", action="store_true", help="多轮会话交互模式（回车提问，/reset 清空，exit 退出）")
     ap.add_argument("--db", type=str, help="指定独立 SQLite 库路径（隔离测试用）")
     ap.add_argument("--builtin", type=str, default=None,
                     help="内置只读知识库路径（默认 data/builtin_kb.sqlite3，仅默认库时自动加载）")
@@ -3809,6 +4089,31 @@ def main():
         print(json.dumps(ask(con, args.ask, builtin=builtin_con, semantic=semantic_kb,
                              vector=vector_kb),
                          ensure_ascii=False, indent=1))
+    if args.chat:
+        store = SessionStore()
+        sess = store.get("cli")
+        print("多轮会话模式：可接着问「它有什么特征」「为什么」「和地球比哪个大」；/reset 清空，exit 退出")
+        while True:
+            try:
+                line = input("你> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
+            if not line:
+                continue
+            if line.lower() in ("exit", "quit", "q", "退出"):
+                break
+            if line in ("/reset", "reset"):
+                store.reset("cli")
+                sess = store.get("cli")
+                print("（会话已清空）")
+                continue
+            r = ask(con, line, builtin=builtin_con, semantic=semantic_kb, vector=vector_kb,
+                    session=sess)
+            print(r.get("reply", "") if r.get("ok") else "拒答：%s" % r.get("reason", ""))
+            print("  [turn %s · title=%s · score=%s%s]" % (
+                r.get("turn"), r.get("title", "-"), r.get("score"),
+                (" · 上下文→" + r["context"]["resolved"]) if r.get("context") else ""))
     if args.serve:
         token = load_token(db_path)
         srv = ThreadingHTTPServer(("127.0.0.1", args.port),

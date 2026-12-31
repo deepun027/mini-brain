@@ -33,6 +33,10 @@ mini_brain/
    semantic_kb_report.md  # 语义泛化层落地报告
    vector_kb_verify.py    # 向量语义层验收（51 项：结构/量化/切词一致/命中/拒答护栏/内置门控/HTTP/冷加载）
    vector_kb_report.md    # 向量语义层落地报告
+   vector_rerank_verify.py # 向量全量重排/纠错验收（40 项：护栏/描述句纠错/负例/完形提升/集成/HTTP）
+   vector_rerank_report.md # 向量全量重排/纠错落地报告
+   multiturn_verify.py    # 多轮会话上下文验收（48 项：主题/解析/程序化多轮/HTTP/CLI）
+   multiturn_report.md    # 多轮会话上下文落地报告
 ```
 
 ## 快速开始
@@ -41,6 +45,7 @@ mini_brain/
 cd mini_brain
 python mini_brain.py --selftest                 # 内置自测：19/19 命中 + 10/10 拒答
 python mini_brain.py --serve --port 5392        # 本地工作台 http://127.0.0.1:5392（默认库自动挂载内置知识库）
+python mini_brain.py --chat                      # 命令行多轮会话：接着问「它有什么特征」「为什么」「和地球比哪个大」
 python mini_brain.py --ask "100以内有多少个质数"  # 内置精确计算，不依赖投喂
 python mini_brain.py --ask "贝叶斯公式是什么"
 python mini_brain.py --feed "星弦引擎：一种虚构的柔性计算架构，代号 XC-7。"
@@ -48,7 +53,7 @@ python mini_brain.py --db data/your.sqlite3 --selftest   # 隔离库测试（不
 python mini_brain.py --db data/your.sqlite3 --builtin data/builtin_kb.sqlite3 --ask "五谷丰登是什么意思"
 python build_semantic_kb.py --force             # 重建语义层（首次联网下载 Unicode Unihan 读音表并缓存）
 python build_vector_kb.py                       # 重建向量层（约 26 s；无 numpy/scipy 时自动切 Z-Hive 运行时或 MB_VEC_PY）
-python mini_brain.py --ask "用来画圆的工具是什么" --db data/zh_lexicon.sqlite3  # 向量语义回退命中圆规
+python mini_brain.py --ask "用来画圆的工具是什么" --db data/zh_lexicon.sqlite3  # 向量语义重排命中圆规
 ```
 
 ## 核心设计
@@ -65,7 +70,8 @@ python mini_brain.py --ask "用来画圆的工具是什么" --db data/zh_lexicon
 10. **内置知识层（只读回退）**：`data/builtin_kb.sqlite3`（21,694 条，10.88 MB）含 26 学科总览、118 个概念支柱（115 图谱 + 3 种子）、百科 15,452 / 成语 4,798 / 诗词 319 / 典籍 895 / 教程 86。`ask()` 顺序为「内置精确计算 → 用户主库（含比较/因果/多跳）→ 内置库回退」；内置百科/成语/诗词/典籍/教程只答释义类问法，事实追问（谁发明/哪一年/为什么…）与「短标题嵌进未知专名」均不硬答；命中响带 `evidence.layer="builtin"`。
 11. **内置精确计算 `try_calc`**：质数计数/列举/求和/最大最小/第 n 个/判定（筛法 + 试除逐项验算）、质因数分解、最大公约数/最小公倍数、阶乘、乘方、平方根、受限 AST 四则运算；空库也可答，`intent="calc"`。
 12. **语义泛化层（只读参考库 `data/semantic_kb.sqlite3`）**：纯标准库离线构建，含四张表——`pinyin`（Unihan kMandarin 44,355 字无声调拼音）、`title_py`（三库 42,808 个标题的精确拼音键 65,867 条单音节通配键）、`alias`（7,981 条语料同义边：词典 redirect / 又称俗称句式 / 短释义并列，支持两跳传递）、`related`（16,636 条 PMI 共现近邻）。`ask(..., semantic=...)` 在词法 `_ask_kb` 前做精确别名/拼音纠错（避免 4 万条词典库 OOV 全表精排），主库只有模糊命中或无命中时再走内置库 + 语义兜底；命中带 `semantic{type,from,to,label}` 与 `matched_by` 前缀，纠错/别名封顶 0.90，共现近邻封顶 0.75 且回复首行标注「语义近邻，非严格同义」。真词同音不误纠（问句本身是任一词库标题时跳过拼音纠错）、带数字问句跳过近邻、内置语料事实追问门控不被语义层绕过；不传 `semantic` 时保持旧链路完全不变。
-13. **向量语义层（只读参考库 `data/vector_kb.sqlite3`，30.12 MB）**：`build_vector_kb.py` 离线构建（构建期用 numpy/scipy，运行期零依赖）——三库 58,029 篇「标题+定义」按与运行期一致的 FMM 切词（单字词条不进 trie、虚词字分隔、保留最高/最大等程度词）；词表 73,329（44,022 词做文档共现 PPMI-SVD k=96 → int8 向量；29,307 个 df=1 低频实词只入 idf/倒排/覆盖率，如「画圆」→圆规）；句向量 = 标题 token×1.8 + 定义 token SIF 加权池化后 int8 量化；同义扩展 `nbr` 来自同义词词林（0.72+，仅对 OOV 查询词取 top-3 降权 0.7）。运行期 `VectorKB` 懒加载建 trie（冷加载 0.37 s），`_vec_search` 打分 `0.45·cos + 0.55·覆盖率`；`_try_vector` 仅在词法/语义层无结果或只有弱间接命中时接管，护栏：解释/比较/数字问句不接管、至少 2 个实词、覆盖率下限（≤2 词 0.85 / 3 词 0.75 / ≥4 词 0.55）、`cos≥0.55`、综合分≥0.72、与第二名间隔≥0.04；置信度 `0.42+0.5·综合分` 封顶 0.88；回复首行标注「向量语义检索，非字面一致」，`semantic.type="vector"`；内置语料事实追问门控不被向量结果绕过。`ask(..., vector=None)` 旧链路不变，CLI `--vector/--no-vector`，`/api/status` 增 `vector/vector_model`。实测词典库描述式问法命中 月球/圆规/指南针/冰块/水银/长颈鹿/鱼，内置库命中 红血球/叶绿体，弱证据问句（会变色的爬行动物、能导电的金属、太阳系最大的行星、最大的海洋动物等）全部不接管。
+13. **向量语义层（只读参考库 `data/vector_kb.sqlite3`，30.12 MB）**：`build_vector_kb.py` 离线构建（构建期用 numpy/scipy，运行期零依赖）——三库 58,029 篇「标题+定义」按与运行期一致的 FMM 切词（单字词条不进 trie、虚词字分隔、保留最高/最大等程度词）；词表 73,329（44,022 词做文档共现 PPMI-SVD k=96 → int8 向量；29,307 个 df=1 低频实词只入 idf/倒排/覆盖率，如「画圆」→圆规）；句向量 = 标题 token×1.8 + 定义 token SIF 加权池化后 int8 量化；同义扩展 `nbr` 来自同义词词林（0.72+，仅对 OOV 查询词取 top-3 降权 0.7）。运行期 `VectorKB` 懒加载建 trie（冷加载 0.37 s），`_vec_search` 打分 `0.45·cos + 0.55·覆盖率`。向量层已从单一回退升级为**全量重排/纠错**：统一护栏 `_vec_gate`（至少 2 个实词、覆盖率下限 ≤2 词 0.85 / 3 词 0.75 / ≥4 词 0.55、`cos≥0.55`、综合分≥0.72、与第二名间隔≥0.04；解释/比较/数字问句不进入）；`_vec_rerank` 在词法/语义之后复核候选——词法无答案时等价回退（`mode=fallback`），词法仅正文间接命中时按旧规则接管，**描述式问句里「标题包含」的误命中**（如「具有细胞核的生物是什么」误答 `细胞核`）由向量按整句语义纠正为 `真核生物`（`mode=rerank`，附 `semantic.replaced`），直接命中仅在向量置信度 ≥ 词法分 +0.10（内置 +0.08）时改写；精确命中（标题/别名）永不改写。置信度 `0.42+0.5·综合分` 封顶 0.88；回复首行标注「向量语义检索，非字面一致」，`semantic.type="vector"`；内置语料事实追问门控不被向量结果绕过。`_try_vector` 保留兼容接口，`ask(..., vector=None)` 旧链路不变，CLI `--vector/--no-vector`，`/api/status` 增 `vector/vector_model`。实测词典库描述式问法命中 月球/圆规/指南针/冰块/水银/长颈鹿/鱼，描述句纠错命中 语塞/真核生物/劣根性/泰山其颓/工尺/暗疾，内置库命中 红血球/叶绿体，弱证据问句（会变色的爬行动物、能导电的金属、太阳系最大的行星、最大的海洋动物等）全部不接管；词典库 100 条完形 Top-1 从 88 提升到 95。
+14. **多轮会话上下文**：`ask(..., session=Session)` 为多轮入口（`session=None` 完全旧行为）。`Session` 记录最近 12 轮与当前主题（仅词条类成功答案更新；比较聚合标题/计算题/拒答不覆盖），`SessionStore` 进程内 LRU（256）线程安全。`_ctx_resolve` 只做三类保守改写：指代（`它有什么特征`→`火星有什么特征`）、纯省略追问（`为什么`→`火星为什么`、`有什么特征`/`是什么意思`/`有什么作用`）、比较省略（`和地球比哪个大`→`火星和地球哪个大`）；轻量清洗不做同音归一，带新实体的新问句不改写。命中时结果附 `context{kind,from,resolved,topic,turn}`、`evidence.matched_by` 首条为 `会话上下文(kind): 原句 → 改写句`、回复首行标注多轮上下文。HTTP `POST /api/ask` 接受可选 `session` 字段并返回 `session/turn`；新增 `GET /api/session?session=ID` 查历史、`POST /api/session/reset` 清会话；`/api/status` 增 `sessions`；页面增加会话 ID 控件；CLI 新增 `--chat` 交互多轮。会话只存内存，不写库。
 
 ## 回归结果（2026-12-30）
 
@@ -80,6 +86,8 @@ python mini_brain.py --ask "用来画圆的工具是什么" --db data/zh_lexicon
 | 内置知识层 | `builtin_kb.sqlite3` 21,694 条 / 10.88 MB；`builtin_kb_verify.py` 56/56 PASS（空库+内置命中 9/9、拒答门控 11/11、内置计算 21/21、主库优先与护栏 3/3）；既有回归与 5392/5398 HTTP 全部通过 |
 | 语义泛化层 | `semantic_kb.sqlite3` 13.22 MB（拼音 44,355 字 / 标题拼音键 42,808 / 同义边 7,981 / 共现近邻 16,636）；`semantic_kb_verify.py` 61/61 PASS；主库语义命中平均 50ms/问、词典库语义纠错平均 1.1ms/问；既有回归（自测/QA/词典/内置/固化回归 23/25·74/74·9/9·7/7·18/18）全部保持；86 条回归问句在服务链路（内置+语义）下旧有结果零变化（仅 7 条无内置时拒答的查询由内置库按原逻辑作答） |
 | 向量语义层（2026-12-31） | `vector_kb.sqlite3` 30.12 MB（58,029 篇 / 词表 73,329 含 29,307 低频实词 / 维度 96 / 倒排 410,110 / 同义扩展 386,516；构建约 26 s，冷加载 0.37 s，单次检索约 4–20 ms）；`vector_kb_verify.py` 51/51 PASS；离线完形集 Top-1 59/60（同义异名平局按规则拒答）；词典库命中 月球/圆规/指南针/冰块/水银/长颈鹿/鱼，主库+内置命中 红血球/叶绿体（layer=builtin）；既有回归（语义 61/61、内置 56/56、词典 35/35、QA 25/25、固化回归 23/25·74/74·9/9·7/7·18/18、合成 18/18）全部保持，`vector=None` 旧链路零变化 |
+| 向量全量重排/纠错（2026-12-31） | `vector_rerank_verify.py` 40/40 PASS；描述句纠错 6/6（语塞/真核生物/劣根性/泰山其颓/工尺/暗疾）、弱命中纠错 2/2（水银/鱼）；词典库完形 100 条 Top-1 88→95；负例/精确命中/解释比较数字问句不被改写；主库+内置 红血球 保持 layer=builtin 且「有多少」门控不被绕过；旧版 vs 新版在 133 条回归/内置问句完整链路 0 差异；既有套件（向量 51/51、语义 61/61、内置 56/56、词典 35/35、QA 25/25、固化 23/25·74/74·9/9·7/7·18/18、合成 18/18）全部保持 |
+| 多轮会话上下文（2026-12-31） | `multiturn_verify.py` 48/48 PASS（主题规则/解析/程序化多轮/HTTP/CLI）；验证 指代追问（它为什么…→因果）、省略「为什么」、比较省略（和胰岛素比哪个大→compare 且不污染主题）、内置主题（火星/五谷丰登）、拒答不覆盖主题、重置；`session=None` 单轮逐字段不变 |
 
 ## 说明
 
@@ -91,3 +99,4 @@ python mini_brain.py --ask "用来画圆的工具是什么" --db data/zh_lexicon
 - 向量语义层同样不入 Git（`data/vector_kb.sqlite3`），重建见 `build_vector_kb.py`：构建期需要 numpy/scipy（脚本会自动切到 `MB_VEC_PY` 指定的解释器或本地 Z-Hive 运行时 `runtime/python.exe`），运行期仍只用标准库；同义词词林缓存 `data/cache/cilin.txt`（696 KB，GB18030）与 Unihan 同在已 gitignore 的 `data/cache/`；PPMI-SVD 是统计分布语义（不是神经网络），向量为 int8 量化，问法措辞偏离语料定义时由覆盖率/间隔门槛拒绝而非硬凑；投喂新词条后需重跑构建脚本刷新向量库。
 - 语义泛化层同样不入 Git（`data/semantic_kb.sqlite3`），重建见 `build_semantic_kb.py`：拼音来自 Unicode Unihan（首次构建联网下载到 `data/cache/Unihan.zip`，已 gitignore），同义边与共现近邻来自本地三库语料，均为规则/统计离线抽取，不含神经网络权重；拼音表取 Unihan 主读音（多音字只保留主读音），共现近邻是统计关联而非严格同义。
 - 运行时数据库与投喂语料不入库，请按 `feed_*.py` 脚本自行构建；内置库不入 Git，重建见 `build_builtin_kb.py`（需本地 Z-Hive 运行时与不入库的 `_zpak_read.py`）。
+- 多轮会话上下文只存进程内存（服务重启即清空，无跨进程共享），主题只追踪最近一个词条实体；`compare` 仍只在主库域生效（内置百科实体比较暂不接管）；`--chat` 仅本地调试；会话接口不写业务库。向量重排复用现有 `vector_kb.sqlite3`，本次未改动其结构、无需重建。
